@@ -584,6 +584,11 @@
       const err = new Error(data?.error || `请求失败（${res.status}）`);
       err.status = res.status;
       err.data = data;
+      if (res.status === 401 && state.lock && !state.lock.open
+          && !path.startsWith('/api/auth/') && !path.startsWith('/api/setup/')) {
+        state.user = null;
+        openLockScreen({ mode: 'login' });
+      }
       throw err;
     }
     return data;
@@ -1712,7 +1717,7 @@
         id: `switch:${x.id}`, group: '切换服务器', icon: 'server', label: x.name, meta: `${x.software} ${x.version} · ${x.playersOnline}/${x.maxPlayers} 在线`, run: () => switchServer(x.id),
       });
     });
-    items.push({ id: 'lock:panel', group: '其他', icon: 'lock', label: '锁定面板', meta: '进入柔光玻璃锁屏', run: () => openLockScreen() });
+    items.push({ id: 'lock:panel', group: '其他', icon: 'lock', label: '锁定面板', meta: '进入柔光玻璃锁屏', run: () => openLockScreen({ mode: 'unlock' }) });
     return items;
   }
 
@@ -1857,14 +1862,20 @@
     const { panel, close } = openPopover(anchor, {
       html, width: 288, align: 'end', className: 'user-pop',
     });
-    panel.addEventListener('click', (ev) => {
+    panel.addEventListener('click', async (ev) => {
       const btn = ev.target.closest('[data-user-action]');
       if (!btn) return;
       const action = btn.dataset.userAction;
       close();
       if (action === 'settings') go('settings');
       else if (action === 'admin') go('admin');
-      else if (action === 'lock' || action === 'logout') openLockScreen({ logout: action === 'logout' });
+      else if (action === 'lock') openLockScreen({ mode: 'unlock' });
+      else if (action === 'logout') {
+        try { await api('/api/auth/logout', { method: 'POST' }); } catch (err) { /* noop */ }
+        state.user = null;
+        showToast('已退出登录', 'info', 1800);
+        setTimeout(() => location.reload(), 500);
+      }
     });
   }
 
@@ -1893,7 +1904,7 @@
     });
   }
 
-  /* ----------------------------- 锁屏 ----------------------------- */
+  /* ----------------------------- 锁屏 / 登录 / 初始化引导 ----------------------------- */
 
   function updateLockClock() {
     const now = new Date();
@@ -1906,21 +1917,106 @@
     }
   }
 
-  function openLockScreen({ logout = false } = {}) {
+  function lockEyeBtn() {
+    return `<button type="button" class="lock-eye" id="lock-eye" aria-label="显示或隐藏密码"><svg class="icon icon-18"><use href="/assets/lucide.svg#eye"></use></svg></button>`;
+  }
+
+  function renderLockBody(mode) {
+    const body = $('#lock-body');
+    if (!body) return;
+    const me = state.user;
+    if (mode === 'setup') {
+      body.innerHTML = `
+        <span class="lock-avatar avatar-user">${icon('shield-user', 'icon-24')}</span>
+        <h2>创建超级管理员</h2>
+        <p class="lock-sub">首次使用面板，请先创建超级管理员账号</p>
+        <form id="lock-form" novalidate>
+          <label class="lock-input">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#user-round"></use></svg>
+            <input type="text" id="lock-name" placeholder="显示名称（2–16 个字符）" autocomplete="nickname" maxlength="16">
+          </label>
+          <label class="lock-input">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#mail"></use></svg>
+            <input type="email" id="lock-email" placeholder="邮箱地址" autocomplete="username">
+          </label>
+          <label class="lock-input">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#lock"></use></svg>
+            <input type="password" id="lock-password" placeholder="密码（至少 8 位）" autocomplete="new-password">
+            ${lockEyeBtn()}
+          </label>
+          <label class="lock-input">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#lock-keyhole"></use></svg>
+            <input type="password" id="lock-password2" placeholder="确认密码" autocomplete="new-password">
+          </label>
+          <p class="lock-error" id="lock-error" role="alert"></p>
+          <button class="btn btn-accent lock-submit" type="submit">创建账号并进入面板</button>
+        </form>
+        <p class="lock-hint">超级管理员拥有面板全部权限，可创建与管理其他成员账号</p>`;
+      return;
+    }
+    if (mode === 'unlock' && me) {
+      body.innerHTML = `
+        <span class="lock-avatar avatar-user">${esc(me.initials || me.name?.slice(0, 1) || '管')}</span>
+        <h2>${esc(me.name || '管理员')}</h2>
+        <p class="lock-sub">${esc(me.email || '')} · ${esc(me.roleLabel || '超级管理员')}</p>
+        <form id="lock-form" novalidate>
+          <label class="lock-input">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#key-round"></use></svg>
+            <input type="password" id="lock-password" placeholder="输入账号密码以解锁" autocomplete="current-password">
+            ${lockEyeBtn()}
+          </label>
+          <p class="lock-error" id="lock-error" role="alert"></p>
+          <button class="btn btn-accent lock-submit" type="submit">解锁面板</button>
+        </form>
+        <p class="lock-hint"><button type="button" id="lock-switch-logout">使用其他账号登录</button></p>`;
+      return;
+    }
+    body.innerHTML = `
+      <span class="lock-avatar avatar-user">${icon('shield-user', 'icon-24')}</span>
+      <h2>登录面板</h2>
+      <p class="lock-sub">Luna Raly面板 · Minecraft 服务器管理</p>
+      <form id="lock-form" novalidate>
+        <label class="lock-input">
+          <svg class="icon icon-18"><use href="/assets/lucide.svg#mail"></use></svg>
+          <input type="email" id="lock-email" placeholder="邮箱地址" autocomplete="username">
+        </label>
+        <label class="lock-input">
+          <svg class="icon icon-18"><use href="/assets/lucide.svg#lock"></use></svg>
+          <input type="password" id="lock-password" placeholder="密码" autocomplete="current-password">
+          ${lockEyeBtn()}
+        </label>
+        <p class="lock-error" id="lock-error" role="alert"></p>
+        <button class="btn btn-accent lock-submit" type="submit">登录面板</button>
+      </form>`;
+  }
+
+  async function openLockScreen({ mode, logout = false } = {}) {
     closePopover();
     state.lock.open = true;
     const el = $('#lock-screen');
     if (!el) return;
     el.hidden = false;
     el.dataset.logout = logout ? '1' : '0';
-    const pwd = $('#lock-password');
-    if (pwd) { pwd.value = ''; pwd.type = 'password'; pwd.placeholder = logout ? '输入密码以重新登录' : '输入面板密码'; }
+    let m = mode;
+    if (!m) {
+      try {
+        const st = await api('/api/setup/status');
+        m = st.hasAdmin ? 'login' : 'setup';
+      } catch (err) {
+        m = 'login';
+      }
+    }
+    el.dataset.mode = m;
+    renderLockBody(m);
     const err = $('#lock-error'); if (err) err.textContent = '';
     updateLockClock();
     if (state.lock.timer) clearInterval(state.lock.timer);
     state.lock.timer = setInterval(updateLockClock, 1000);
     requestAnimationFrame(() => el.classList.add('show'));
-    setTimeout(() => { if (pwd) pwd.focus(); }, 260);
+    setTimeout(() => {
+      const first = $('#lock-name') || $('#lock-email') || $('#lock-password');
+      if (first) first.focus();
+    }, 260);
   }
 
   function closeLockScreen() {
@@ -1934,25 +2030,46 @@
 
   async function submitLockForm(ev) {
     if (ev) ev.preventDefault();
-    const pwd = $('#lock-password');
+    const screen = $('#lock-screen');
+    const mode = screen?.dataset.mode || 'login';
     const errEl = $('#lock-error');
-    const card = $('.lock-card');
-    const value = pwd ? pwd.value : '';
-    if (!value) {
-      if (errEl) errEl.textContent = '请输入面板密码';
+    const card = $('#lock-card');
+    const fail = (msg) => {
+      if (errEl) errEl.textContent = msg;
       if (card) { card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
-      return;
-    }
+    };
     try {
-      const data = await api('/api/auth/login', { method: 'POST', body: { password: value } });
+      if (mode === 'setup') {
+        const name = $('#lock-name')?.value.trim() || '';
+        const email = $('#lock-email')?.value.trim() || '';
+        const p1 = $('#lock-password')?.value || '';
+        const p2 = $('#lock-password2')?.value || '';
+        if (!name || !email) throw new Error('请填写显示名称与邮箱地址');
+        if (p1.length < 8) throw new Error('密码长度需为 8–72 个字符');
+        if (p1 !== p2) throw new Error('两次输入的密码不一致');
+        const data = await api('/api/setup/admin', { method: 'POST', body: { name, email, password: p1 } });
+        state.user = data.user || null;
+        closeLockScreen();
+        showToast(`欢迎，${data.user?.name || '管理员'}！超级管理员账号已创建`, 'success', 2800);
+        setTimeout(() => location.reload(), 900);
+        return;
+      }
+      const email = (mode === 'unlock' && state.user?.email) ? state.user.email : ($('#lock-email')?.value.trim() || '');
+      const pwd = $('#lock-password');
+      const value = pwd ? pwd.value : '';
+      if (!email) throw new Error('请输入邮箱地址');
+      if (!value) throw new Error('请输入密码');
+      const data = await api('/api/auth/login', { method: 'POST', body: { email, password: value } });
+      state.user = data.user || state.user;
       closeLockScreen();
-      const logout = $('#lock-screen')?.dataset.logout === '1';
-      showToast(logout ? `欢迎回来，${data.user?.name || '林澈'}` : '面板已解锁', 'success', 2200);
+      const logout = screen?.dataset.logout === '1';
+      showToast(logout ? `欢迎回来，${data.user?.name || '管理员'}` : '面板已解锁', 'success', 2200);
       if (pwd) pwd.value = '';
+      if (mode === 'login') setTimeout(() => location.reload(), 700);
     } catch (err) {
-      if (errEl) errEl.textContent = err.message || '密码不正确';
-      if (card) { card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
-      if (pwd) pwd.select();
+      fail(err.message || '操作失败，请重试');
+      const pwd = $('#lock-password');
+      if (pwd && err.status === 401) pwd.select();
     }
   }
 
@@ -4711,11 +4828,16 @@
                 <span class="maint-main"><strong>锁定面板</strong><small>进入柔光玻璃锁屏，离开时保护面板</small></span>
                 ${icon('chevron-right', 'icon-16')}
               </button>
+              <button class="maint-item" type="button" data-change-password>
+                <span class="stat-ico tint-green">${icon('key-round')}</span>
+                <span class="maint-main"><strong>修改账号密码</strong><small>定期更换密码，保护账号安全</small></span>
+                ${icon('chevron-right', 'icon-16')}
+              </button>
             </div>
             <div class="session-user">
-              <span class="avatar avatar-user">${esc(u?.initials || '林')}</span>
-              <div><strong>${esc(u?.name || '林澈')}</strong><small>${esc(u?.email || 'admin@lunarly.cn')} · ${esc(u?.roleLabel || '超级管理员')}</small></div>
-              <span class="mini-badge amber">演示环境</span>
+              <span class="avatar avatar-user">${esc(u?.initials || '管')}</span>
+              <div><strong>${esc(u?.name || '未登录')}</strong><small>${esc(u?.email || '')} · ${esc(u?.roleLabel || '')}</small></div>
+              <span class="mini-badge green">已登录</span>
             </div>
           </section>
 
@@ -4763,6 +4885,165 @@
     showToast('服务器配置已导出为 JSON', 'success');
   }
 
+  function userRoleOptions(selected) {
+    const opts = [
+      ['root', '超级管理员 — 全部权限，可管理账号'],
+      ['admin', '管理员 — 日常管理全部服务器'],
+      ['support', '技术支持 — 管理备份、文件与玩家'],
+      ['viewer', '只读访客 — 仅查看，不能执行操作'],
+    ];
+    return opts.map(([v, label]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${label}</option>`).join('');
+  }
+
+  function openUserModal(target) {
+    const isEdit = !!target;
+    openModal({
+      className: 'modal-form modal-sm',
+      dismissible: true,
+      html: `
+        <form id="user-form" novalidate>
+          <div class="modal-head">
+            <div><h3>${isEdit ? `编辑账号 · ${esc(target.name)}` : '新建面板账号'}</h3><p>${isEdit ? '修改名称、角色，或重置登录密码' : '创建后即可使用邮箱与密码登录面板'}</p></div>
+            <button class="icon-btn ghost-btn" type="button" data-modal-close aria-label="关闭">${icon('x')}</button>
+          </div>
+          <div class="modal-body form-grid">
+            <div class="field span-2">
+              <label for="user-name">显示名称</label>
+              <input class="field-input" id="user-name" type="text" maxlength="16" value="${isEdit ? esc(target.name) : ''}" placeholder="2–16 个字符">
+            </div>
+            ${isEdit
+              ? `<div class="field span-2"><label>邮箱（登录用，不可修改）</label><input class="field-input" value="${esc(target.email)}" disabled></div>`
+              : `<div class="field span-2"><label for="user-email">邮箱地址</label><input class="field-input" id="user-email" type="email" placeholder="name@example.com" autocomplete="off"></div>`}
+            <div class="field span-2">
+              <label for="user-role">面板角色</label>
+              <div class="select-wrap">
+                <select class="field-input" id="user-role">${userRoleOptions(isEdit ? target.role : 'viewer')}</select>
+                ${icon('chevron-down', 'icon-16')}
+              </div>
+            </div>
+            <div class="field span-2">
+              <label for="user-password">${isEdit ? '重置密码（留空则不修改）' : '初始密码'}</label>
+              <input class="field-input" id="user-password" type="password" placeholder="${isEdit ? '留空保持现有密码' : '至少 8 位字符'}" autocomplete="new-password">
+            </div>
+            ${isEdit ? `<div class="field span-2"><small>状态：${target.status === 'disabled' ? '已禁用（该账号无法登录）' : '正常'}${target.id === state.user?.id ? ' · 这是当前登录账号' : ''}</small></div>` : ''}
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn-soft" type="button" data-modal-close>取消</button>
+            <button class="btn btn-accent" type="submit" id="user-submit">${icon('circle-check', 'icon-16')}<span>${isEdit ? '保存更改' : '创建账号'}</span></button>
+          </div>
+        </form>`,
+      onMount(modalEl, close) {
+        const form = modalEl.querySelector('#user-form');
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const submit = modalEl.querySelector('#user-submit');
+          try {
+            submit.disabled = true;
+            if (isEdit) {
+              const body = {
+                name: modalEl.querySelector('#user-name').value.trim(),
+                role: modalEl.querySelector('#user-role').value,
+              };
+              const pw = modalEl.querySelector('#user-password').value;
+              if (pw) body.password = pw;
+              const d = await api(`/api/admin/users/${encodeURIComponent(target.id)}`, { method: 'PATCH', body });
+              showToast(`账号已更新（${(d.changes || []).join(' · ')}）`, 'success', 2600);
+            } else {
+              const body = {
+                name: modalEl.querySelector('#user-name').value.trim(),
+                email: modalEl.querySelector('#user-email').value.trim(),
+                role: modalEl.querySelector('#user-role').value,
+                password: modalEl.querySelector('#user-password').value,
+              };
+              await api('/api/admin/users', { method: 'POST', body });
+              showToast('账号已创建，可将邮箱分配到服务器成员', 'success', 2600);
+            }
+            close();
+            if (state.ui.admin) state.ui.admin = await api('/api/admin/overview');
+            if (state.page === 'admin') renderPage({ keepScroll: true });
+          } catch (err) {
+            showToast(err.message, 'error', 4200);
+          } finally {
+            submit.disabled = false;
+          }
+        });
+      },
+    });
+  }
+
+  async function deleteUserFlow(user) {
+    const res = await confirmDialog({
+      title: `删除账号 ${user.name}？`,
+      message: `${esc(user.email)} 将无法再登录面板，其所有会话会被立即失效。该操作不可恢复。`,
+      confirmText: '删除账号', danger: true, iconName: 'user-round-x',
+    });
+    if (!res.ok) return;
+    try {
+      await api(`/api/admin/users/${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+      showToast('账号已删除', 'success', 2200);
+      if (state.ui.admin) state.ui.admin = await api('/api/admin/overview');
+      if (state.page === 'admin') renderPage({ keepScroll: true });
+    } catch (err) {
+      showToast(err.message, 'error', 4200);
+    }
+  }
+
+  function openChangePasswordModal() {
+    openModal({
+      className: 'modal-form modal-sm',
+      dismissible: true,
+      html: `
+        <form id="chpw-form" novalidate>
+          <div class="modal-head">
+            <div><h3>修改账号密码</h3><p>修改后需要使用新密码重新登录</p></div>
+            <button class="icon-btn ghost-btn" type="button" data-modal-close aria-label="关闭">${icon('x')}</button>
+          </div>
+          <div class="modal-body form-grid">
+            <div class="field span-2">
+              <label for="chpw-current">当前密码</label>
+              <input class="field-input" id="chpw-current" type="password" autocomplete="current-password" placeholder="输入当前密码">
+            </div>
+            <div class="field span-2">
+              <label for="chpw-next">新密码</label>
+              <input class="field-input" id="chpw-next" type="password" autocomplete="new-password" placeholder="至少 8 位字符">
+            </div>
+            <div class="field span-2">
+              <label for="chpw-confirm">确认新密码</label>
+              <input class="field-input" id="chpw-confirm" type="password" autocomplete="new-password" placeholder="再次输入新密码">
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn btn-soft" type="button" data-modal-close>取消</button>
+            <button class="btn btn-accent" type="submit" id="chpw-submit">${icon('key-round', 'icon-16')}<span>确认修改</span></button>
+          </div>
+        </form>`,
+      onMount(modalEl, close) {
+        const form = modalEl.querySelector('#chpw-form');
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const current = modalEl.querySelector('#chpw-current').value;
+          const next = modalEl.querySelector('#chpw-next').value;
+          const confirm2 = modalEl.querySelector('#chpw-confirm').value;
+          const submit = modalEl.querySelector('#chpw-submit');
+          try {
+            if (next.length < 8) throw new Error('新密码长度需为 8–72 个字符');
+            if (next !== confirm2) throw new Error('两次输入的新密码不一致');
+            submit.disabled = true;
+            await api('/api/auth/change-password', { method: 'POST', body: { current, next } });
+            showToast('密码已修改，请重新登录', 'success', 2400);
+            close();
+            try { await api('/api/auth/logout', { method: 'POST' }); } catch (err) { /* noop */ }
+            setTimeout(() => location.reload(), 700);
+          } catch (err) {
+            showToast(err.message, 'error', 3600);
+          } finally {
+            submit.disabled = false;
+          }
+        });
+      },
+    });
+  }
+
   function openAddMemberModal() {
     const s = server();
     if (!s) return;
@@ -4778,15 +5059,8 @@
           <div class="modal-body form-grid">
             <div class="field span-2">
               <label for="member-email">邮箱地址</label>
-              <input class="field-input" id="member-email" type="email" placeholder="例如：suwan@lunarly.cn" autocomplete="off" list="member-email-list">
-              <datalist id="member-email-list">
-                <option value="suwan@lunarly.cn">苏晚 · 管理员</option>
-                <option value="chenye@lunarly.cn">陈野 · 技术支持</option>
-                <option value="ayou@lunarly.cn">阿柚 · 管理员</option>
-                <option value="jiangmian@lunarly.cn">江眠 · 只读访客</option>
-                <option value="gubei@lunarly.cn">顾北 · 只读访客</option>
-              </datalist>
-              <small>演示环境可用邮箱：suwan@lunarly.cn、chenye@lunarly.cn、ayou@lunarly.cn、jiangmian@lunarly.cn、gubei@lunarly.cn</small>
+              <input class="field-input" id="member-email" type="email" placeholder="输入面板用户的邮箱" autocomplete="off">
+              <small>仅限已是面板账号的邮箱；新账号请由超级管理员在管理后台创建</small>
             </div>
             <div class="field span-2">
               <label for="member-role">成员角色</label>
@@ -4921,6 +5195,11 @@
           exportServerConfig();
           return;
         }
+        if (ev.target.closest('[data-change-password]')) {
+          ev.preventDefault();
+          openChangePasswordModal();
+          return;
+        }
         if (ev.target.closest('[data-settings-delete]')) {
           ev.preventDefault();
           deleteServerFlow(s.id, { from: 'settings' });
@@ -5015,6 +5294,7 @@
     const nodeMap = Object.fromEntries(a.nodes.map((n) => [n.id, n]));
     const serverMap = Object.fromEntries(a.servers.map((s) => [s.id, s]));
     const admins = a.users.filter((u) => ['root', 'admin'].includes(u.role)).length;
+    const isRootMe = state.user?.role === 'root';
     const statCards = [
       { icon: 'server', tint: 'amber', label: '节点', value: `${t.nodesOnline}<small class="stat-of">/ ${t.nodes}</small>`, sub: '全部区域节点在线 · Wings v1.13.3' },
       { icon: 'boxes', tint: 'blue', label: '服务器实例', value: `${t.servers}`, sub: `${t.running} 台正在运行 · ${t.servers - t.running} 台已停止` },
@@ -5072,14 +5352,21 @@
 
       <div class="admin-bottom">
         <section class="card admin-users-card spot">
-          <div class="card-head"><div><h3 class="card-title">面板用户</h3><p class="card-sub">可以登录面板的账号与角色</p></div><span class="quota-chip">${icon('shield-check', 'icon-14')}${a.users.filter((u) => u.twoFactor).length} 人已启用 2FA</span></div>
+          <div class="card-head"><div><h3 class="card-title">面板用户</h3><p class="card-sub">${isRootMe ? '账号与角色管理 · 只有超级管理员可以修改' : '可以登录面板的账号与角色'}</p></div>
+            ${isRootMe
+              ? `<button class="btn btn-accent btn-sm" type="button" data-user-new>${icon('user-plus', 'icon-16')}<span>新建账号</span></button>`
+              : `<span class="quota-chip">${icon('shield-check', 'icon-14')}${a.users.filter((u) => u.twoFactor).length} 人已启用 2FA</span>`}
+          </div>
           <div class="admin-user-list">
             ${a.users.map((u) => `
               <div class="admin-user-row">
                 <span class="avatar-initials" style="background:${hexToRgba(u.color, 0.16)};color:${u.color}">${esc(u.initials)}</span>
                 <div class="admin-user-main"><strong>${esc(u.name)}${u.id === state.user?.id ? '<span class="you-tag">你</span>' : ''}</strong><small>${esc(u.email)}</small></div>
                 <span class="role-badge role-${esc(u.role)}">${esc(u.roleLabel)}</span>
-                <span class="twofa ${u.twoFactor ? 'on' : ''}" title="${u.twoFactor ? '已启用两步验证' : '未启用两步验证'}">${icon(u.twoFactor ? 'shield-check' : 'shield', 'icon-16')}</span>
+                ${u.status === 'disabled' ? '<span class="mini-badge red">已禁用</span>' : ''}
+                ${isRootMe
+                  ? `<button class="icon-btn soft-btn" type="button" data-user-edit="${esc(u.id)}" title="编辑账号" aria-label="编辑账号">${icon('pencil', 'icon-16')}</button>`
+                  : `<span class="twofa ${u.twoFactor ? 'on' : ''}" title="${u.twoFactor ? '已启用两步验证' : '未启用两步验证'}">${icon(u.twoFactor ? 'shield-check' : 'shield', 'icon-16')}</span>`}
                 <span class="user-seen">${esc(relTime(u.lastSeen))}</span>
               </div>`).join('')}
           </div>
@@ -5805,9 +6092,16 @@
     const page = $('#page');
     if (page) {
       page.addEventListener('click', (ev) => {
-        if (ev.target.closest('[data-admin-refresh]')) {
+        if (ev.target.closest('[data-user-new]')) {
           ev.preventDefault();
-          reloadAdminOverview({ toast: true });
+          openUserModal(null);
+          return;
+        }
+        const userEditBtn = ev.target.closest('[data-user-edit]');
+        if (userEditBtn) {
+          ev.preventDefault();
+          const target = (state.ui.admin?.users || []).find((u) => u.id === userEditBtn.dataset.userEdit);
+          if (target) openUserModal(target);
           return;
         }
         if (ev.target.closest('[data-admin-new-server]')) {
@@ -5925,7 +6219,7 @@
       }
       if (ev.target.closest('[data-lock-panel]')) {
         ev.preventDefault();
-        openLockScreen();
+        openLockScreen({ mode: 'unlock' });
       }
     });
 
@@ -5950,7 +6244,7 @@
       if ((ev.key === 'l' || ev.key === 'L') && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
         const tag = (ev.target.tagName || '').toLowerCase();
         const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || ev.target.isContentEditable;
-        if (!typing && !state.modals.length && !state.lock.open) openLockScreen();
+        if (!typing && !state.modals.length && !state.lock.open) openLockScreen({ mode: 'unlock' });
       }
     });
 
@@ -5992,9 +6286,9 @@
       if (ev.target.closest('#sidebar-lock')) return;
       openUserMenu(ev.currentTarget);
     });
-    on('#sidebar-lock', 'click', (ev) => { ev.stopPropagation(); openLockScreen(); });
+    on('#sidebar-lock', 'click', (ev) => { ev.stopPropagation(); openLockScreen({ mode: 'unlock' }); });
     on('#sidebar-lock', 'keydown', (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); openLockScreen(); }
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); openLockScreen({ mode: 'unlock' }); }
     });
     on('#assistant-orb', 'click', () => toggleAssistant());
     on('#assistant-close', 'click', () => toggleAssistant(false));
@@ -6011,18 +6305,31 @@
       const btn = ev.target.closest('[data-as-action]');
       if (btn) handleAssistantAction(btn);
     });
-    on('#lock-form', 'submit', submitLockForm);
-    on('#lock-eye', 'click', () => {
-      const pwd = $('#lock-password');
-      if (!pwd) return;
-      pwd.type = pwd.type === 'password' ? 'text' : 'password';
-      const eyeBtn = $('#lock-eye');
-      if (eyeBtn) eyeBtn.innerHTML = icon(pwd.type === 'password' ? 'eye' : 'eye-off', 'icon-18');
-      pwd.focus();
+    document.addEventListener('submit', (ev) => {
+      if (ev.target && ev.target.id === 'lock-form') {
+        ev.preventDefault();
+        submitLockForm(ev);
+      }
     });
-    on('#lock-demo', 'click', () => {
-      closeLockScreen();
-      showToast('已进入演示模式，欢迎回来', 'success', 2200);
+    document.addEventListener('click', async (ev) => {
+      if (ev.target.closest('#lock-eye')) {
+        const pwd = $('#lock-password');
+        if (!pwd) return;
+        pwd.type = pwd.type === 'password' ? 'text' : 'password';
+        const eyeBtn = $('#lock-eye');
+        if (eyeBtn) eyeBtn.innerHTML = icon(pwd.type === 'password' ? 'eye' : 'eye-off', 'icon-18');
+        pwd.focus();
+        return;
+      }
+      if (ev.target.closest('#lock-switch-logout')) {
+        try { await api('/api/auth/logout', { method: 'POST' }); } catch (err) { /* noop */ }
+        state.user = null;
+        const screen = $('#lock-screen');
+        if (screen) { screen.dataset.mode = 'login'; screen.dataset.logout = '0'; }
+        renderLockBody('login');
+        const first = $('#lock-email');
+        if (first) first.focus();
+      }
     });
   }
 
@@ -6044,6 +6351,13 @@
     bindGlobalEvents();
     setTheme(savedTheme, { silent: true });
     updateLockClock();
+    try {
+      const st = await api('/api/setup/status');
+      if (!st.hasAdmin) {
+        openLockScreen({ mode: 'setup' });
+        return;
+      }
+    } catch (err) { /* 网络错误时继续尝试 bootstrap */ }
     try {
       const boot = await api('/api/bootstrap');
       state.boot = boot;
@@ -6067,6 +6381,10 @@
       setInterval(tickUptime, 1000);
       window.__MCP_READY__ = true;
     } catch (err) {
+      if (err.status === 401) {
+        if (!state.lock.open) openLockScreen({ mode: 'login' });
+        return;
+      }
       console.error(err);
       showFatalError(err);
     }

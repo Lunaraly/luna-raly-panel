@@ -16,6 +16,8 @@ const importer = require('./lib/importer');
 const uploads = require('./lib/uploads');
 const runtimes = require('./lib/runtimes');
 const runtimeInstall = require('./lib/runtime-install');
+const auth = require('./lib/auth');
+const { AsyncLocalStorage } = require('async_hooks');
 const { PanelRuntime } = require('./lib/runtime');
 const {
   httpError, readJson, readBody, uid, ensureDir, isInside, formatBytes, relativeTime,
@@ -28,6 +30,7 @@ const { PUBLIC_DIR, PORT, HOST, PALETTES, SOFTWARE } = config;
 store.initStore();
 backups.initBackups();
 uploads.init();
+auth.loadSessions();
 const rt = new PanelRuntime();
 rt.start();
 
@@ -90,8 +93,72 @@ function requireServer(id) {
   return server;
 }
 
+const requestStore = new AsyncLocalStorage();
+
+const ROLES = {
+  root: { label: '超级管理员', level: 4 },
+  admin: { label: '管理员', level: 3 },
+  support: { label: '技术支持', level: 2 },
+  viewer: { label: '只读访客', level: 1 },
+};
+const WRITE_ROLES = new Set(['root', 'admin']);
+
+function currentUser() {
+  const ctx = requestStore.getStore();
+  return ctx ? ctx.user : null;
+}
+
+function currentToken() {
+  const ctx = requestStore.getStore();
+  return ctx ? ctx.token : null;
+}
+
 function actorName() {
-  return store.getState().user?.name || '林澈';
+  return currentUser()?.name || '系统';
+}
+
+function publicUser(user) {
+  if (!user) return null;
+  const { passwordHash, ...rest } = user;
+  return rest;
+}
+
+function requireRoot() {
+  const me = currentUser();
+  if (!me || me.role !== 'root') throw httpError(403, '仅超级管理员可执行此操作');
+  return me;
+}
+
+function validateNewAccount({ name, email, password }) {
+  const n = String(name || '').trim();
+  const e = String(email || '').trim().toLowerCase();
+  const pw = String(password || '');
+  if (n.length < 2 || n.length > 16) throw httpError(400, '显示名称长度需为 2–16 个字符');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw httpError(400, '邮箱格式不正确');
+  if (pw.length < 8 || pw.length > 72) throw httpError(400, '密码长度需为 8–72 个字符');
+  return { name: n, email: e, password: pw };
+}
+
+/* 登录失败限流：按 IP，15 分钟窗口内最多 10 次失败 */
+const loginFails = new Map();
+function clientIp(req) {
+  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'local';
+}
+function loginRateCheck(req) {
+  const rec = loginFails.get(clientIp(req));
+  if (rec && rec.count >= 10 && Date.now() - rec.firstAt < 15 * 60 * 1000) {
+    throw httpError(429, '尝试次数过多，请 15 分钟后再试');
+  }
+}
+function recordLoginFail(req) {
+  const ip = clientIp(req);
+  const now = Date.now();
+  const rec = loginFails.get(ip);
+  if (!rec || now - rec.firstAt > 15 * 60 * 1000) {
+    loginFails.set(ip, { firstAt: now, count: 1 });
+  } else {
+    rec.count += 1;
+  }
 }
 
 function requireBackup(serverId, backupId) {
@@ -218,7 +285,7 @@ async function handleApi(req, res, url, seg) {
   if (seg[1] === 'bootstrap' && method === 'GET') {
     const state = store.getState();
     sendJson(res, 200, {
-      user: state.user,
+      user: publicUser(currentUser()) || state.user,
       meta: state.meta,
       servers: state.servers.map((s) => rt.summary(s)),
       nodes: state.nodes.map(({ baseCpuCores, baseMemoryMb, baseDiskMb, ...n }) => n),
@@ -227,14 +294,192 @@ async function handleApi(req, res, url, seg) {
     return;
   }
 
-  if (seg[1] === 'auth' && seg[2] === 'login' && method === 'POST') {
-    const body = await readJson(req);
-    const expected = process.env.MCP_DEMO_PASSWORD || 'mcpanel';
-    if (String(body.password || '') !== expected) {
-      throw httpError(401, '密码不正确，演示密码为 mcpanel');
+  if (seg[1] === 'auth') {
+    if (seg[2] === 'login' && seg[3] === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!email || !password) throw httpError(400, '请输入邮箱与密码');
+      loginRateCheck(req);
+      const state = store.getState();
+      const user = state.users.find((u) => u.email && u.email.toLowerCase() === email);
+      if (!user || !auth.verifyPassword(password, user.passwordHash)) {
+        recordLoginFail(req);
+        throw httpError(401, '邮箱或密码不正确');
+      }
+      if (user.status === 'disabled') throw httpError(403, '该账号已被禁用，请联系超级管理员');
+      user.lastSeen = new Date().toISOString();
+      state.user = publicUser(user);
+      store.saveNow();
+      const { token } = auth.createSession(user.id);
+      res.setHeader('Set-Cookie', auth.sessionCookie(token));
+      sendJson(res, 200, { ok: true, user: publicUser(user) });
+      return;
     }
-    sendJson(res, 200, { ok: true, user: store.getState().user, meta: store.getState().meta });
-    return;
+    if (seg[2] === 'logout' && seg[3] === undefined && method === 'POST') {
+      const token = currentToken() || auth.sessionTokenFrom(req);
+      if (token) auth.destroySession(token);
+      res.setHeader('Set-Cookie', auth.clearCookie());
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (seg[2] === 'me' && seg[3] === undefined && method === 'GET') {
+      sendJson(res, 200, { user: publicUser(currentUser()) });
+      return;
+    }
+    if (seg[2] === 'change-password' && seg[3] === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const me = currentUser();
+      const fresh = store.getState().users.find((u) => u.id === me.id);
+      if (!fresh) throw httpError(404, '账号不存在');
+      if (!auth.verifyPassword(String(body.current || ''), fresh.passwordHash)) {
+        throw httpError(400, '当前密码不正确');
+      }
+      const next = String(body.next || '');
+      if (next.length < 8 || next.length > 72) throw httpError(400, '新密码长度需为 8–72 个字符');
+      fresh.passwordHash = auth.hashPassword(next);
+      store.saveNow();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    throw httpError(404, '接口不存在');
+  }
+
+  /* ----------------------------- 初始化引导 ----------------------------- */
+
+  if (seg[1] === 'setup') {
+    const state = store.getState();
+    if (seg[2] === 'status' && seg[3] === undefined && method === 'GET') {
+      sendJson(res, 200, { hasAdmin: state.users.some((u) => u.role === 'root' && u.status !== 'disabled') });
+      return;
+    }
+    if (seg[2] === 'admin' && seg[3] === undefined && method === 'POST') {
+      if (state.users.some((u) => u.role === 'root')) throw httpError(409, '超级管理员已存在，请直接登录');
+      const body = await readJson(req);
+      const { name, email, password } = validateNewAccount(body);
+      if (state.users.some((u) => u.email && u.email.toLowerCase() === email)) {
+        throw httpError(409, '该邮箱已被使用');
+      }
+      const user = {
+        id: 'u-' + uid(),
+        name,
+        email,
+        role: 'root',
+        roleLabel: ROLES.root.label,
+        color: '#ff7a3d',
+        initials: name.trim().slice(0, 1).toUpperCase(),
+        twoFactor: false,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+      };
+      user.passwordHash = auth.hashPassword(password);
+      state.users.push(user);
+      state.user = publicUser(user);
+      store.saveNow();
+      const { token } = auth.createSession(user.id);
+      res.setHeader('Set-Cookie', auth.sessionCookie(token));
+      sendJson(res, 201, { ok: true, user: publicUser(user) });
+      return;
+    }
+    throw httpError(404, '接口不存在');
+  }
+
+  /* ----------------------------- 用户管理（超级管理员） ----------------------------- */
+
+  if (seg[1] === 'admin' && seg[2] === 'users') {
+    requireRoot();
+    const state = store.getState();
+    if (seg[3] === undefined && method === 'GET') {
+      sendJson(res, 200, { users: state.users.map(publicUser) });
+      return;
+    }
+    if (seg[3] === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const { name, email, password } = validateNewAccount(body);
+      if (state.users.some((u) => u.email && u.email.toLowerCase() === email)) {
+        throw httpError(409, '该邮箱已被使用');
+      }
+      const role = ROLES[body.role] ? body.role : 'viewer';
+      const user = {
+        id: 'u-' + uid(),
+        name,
+        email,
+        role,
+        roleLabel: ROLES[role].label,
+        color: '#978c7c',
+        initials: name.trim().slice(0, 1).toUpperCase(),
+        twoFactor: false,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        lastSeen: null,
+      };
+      user.passwordHash = auth.hashPassword(password);
+      state.users.push(user);
+      store.saveNow();
+      sendJson(res, 201, { user: publicUser(user), users: state.users.map(publicUser) });
+      return;
+    }
+    if (seg[3] && seg[4] === undefined && method === 'PATCH') {
+      const body = await readJson(req);
+      const target = state.users.find((u) => u.id === seg[3]);
+      if (!target) throw httpError(404, '用户不存在');
+      const me = currentUser();
+      const changes = [];
+      if (body.name !== undefined) {
+        const name = String(body.name).trim().slice(0, 16);
+        if (name.length < 2) throw httpError(400, '显示名称长度需为 2–16 个字符');
+        target.name = name;
+        target.initials = name.slice(0, 1).toUpperCase();
+        changes.push('名称');
+      }
+      if (body.role !== undefined) {
+        if (!ROLES[body.role]) throw httpError(400, '无效的角色');
+        if (target.id === me.id && body.role !== 'root') throw httpError(400, '不能降级自己的超级管理员角色');
+        if (target.role === 'root' && body.role !== 'root' && state.users.filter((u) => u.role === 'root' && u.status !== 'disabled').length <= 1) {
+          throw httpError(400, '至少保留一位超级管理员');
+        }
+        target.role = body.role;
+        target.roleLabel = ROLES[body.role].label;
+        changes.push(`角色 → ${ROLES[body.role].label}`);
+      }
+      if (body.password !== undefined && body.password !== '') {
+        const pw = String(body.password);
+        if (pw.length < 8 || pw.length > 72) throw httpError(400, '密码长度需为 8–72 个字符');
+        target.passwordHash = auth.hashPassword(pw);
+        auth.destroyUserSessions(target.id);
+        changes.push('重置密码');
+      }
+      if (body.status !== undefined) {
+        const status = body.status === 'disabled' ? 'disabled' : 'active';
+        if (target.id === me.id && status === 'disabled') throw httpError(400, '不能禁用自己的账号');
+        if (target.role === 'root' && status === 'disabled' && state.users.filter((u) => u.role === 'root' && u.status !== 'disabled').length <= 1) {
+          throw httpError(400, '至少保留一位启用的超级管理员');
+        }
+        target.status = status;
+        changes.push(status === 'disabled' ? '已禁用' : '已启用');
+        if (status === 'disabled') auth.destroyUserSessions(target.id);
+      }
+      if (!changes.length) throw httpError(400, '没有需要保存的更改');
+      store.saveNow();
+      sendJson(res, 200, { user: publicUser(target), users: state.users.map(publicUser), changes });
+      return;
+    }
+    if (seg[3] && seg[4] === undefined && method === 'DELETE') {
+      const target = state.users.find((u) => u.id === seg[3]);
+      if (!target) throw httpError(404, '用户不存在');
+      const me = currentUser();
+      if (target.id === me.id) throw httpError(400, '不能删除自己的账号');
+      if (target.role === 'root' && state.users.filter((u) => u.role === 'root' && u.status !== 'disabled').length <= 1) {
+        throw httpError(400, '至少保留一位超级管理员');
+      }
+      state.users = state.users.filter((u) => u.id !== target.id);
+      auth.destroyUserSessions(target.id);
+      store.saveNow();
+      sendJson(res, 200, { ok: true, users: state.users.map(publicUser) });
+      return;
+    }
+    throw httpError(404, '接口不存在');
   }
 
   if (seg[1] === 'assistant' && method === 'POST') {
@@ -1051,7 +1296,8 @@ async function handleApi(req, res, url, seg) {
     }
     if (tail.length === 2 && method === 'DELETE') {
       const email = tail[1].toLowerCase();
-      if (email === store.getState().user.email.toLowerCase()) throw httpError(409, '不能移除服务器所有者');
+      const me = currentUser();
+      if (me && email === me.email.toLowerCase()) throw httpError(409, '不能移除服务器所有者');
       const member = server.members.find((m) => m.email.toLowerCase() === email);
       if (!member) throw httpError(404, '成员不存在');
       server.members = server.members.filter((m) => m !== member);
@@ -1184,7 +1430,14 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 405, { error: 'Method Not Allowed' });
       return;
     }
-    handleSse(req, res, url);
+    const token = auth.sessionTokenFrom(req);
+    const session = token ? auth.getSession(token) : null;
+    const user = session ? store.getState().users.find((u) => u.id === session.userId && u.status !== 'disabled') : null;
+    if (!user) {
+      sendJson(res, 401, { error: '登录状态已失效，请重新登录', code: 'UNAUTHORIZED' });
+      return;
+    }
+    requestStore.run({ user, token }, () => handleSse(req, res, url));
     return;
   }
   if (rawPath.startsWith('/api/')) {
@@ -1195,8 +1448,20 @@ const server = http.createServer(async (req, res) => {
         return part;
       }
     });
+    const isPublic = (seg[1] === 'health') || (seg[1] === 'setup') || (seg[1] === 'auth' && seg[2] === 'login');
+    const token = auth.sessionTokenFrom(req);
+    const session = token ? auth.getSession(token) : null;
+    const user = session ? store.getState().users.find((u) => u.id === session.userId && u.status !== 'disabled') : null;
+    if (!user && !isPublic) {
+      sendJson(res, 401, { error: '请先登录面板', code: 'UNAUTHORIZED' });
+      return;
+    }
+    if (user && !isPublic && req.method !== 'GET' && !WRITE_ROLES.has(user.role)) {
+      sendJson(res, 403, { error: '当前角色没有执行此操作的权限' });
+      return;
+    }
     try {
-      await handleApi(req, res, url, seg);
+      await requestStore.run({ user, token }, () => handleApi(req, res, url, seg));
     } catch (err) {
       if (res.headersSent) {
         try { res.end(); } catch (e) { /* noop */ }
@@ -1214,7 +1479,8 @@ server.listen(PORT, HOST, () => {
   console.log('');
   console.log('  Luna Raly面板 · Luna Raly Panel');
   console.log(`  ➜  本地访问:   http://${shownHost}:${PORT}`);
-  console.log(`  ➜  演示密码:   ${process.env.MCP_DEMO_PASSWORD || 'mcpanel'}（锁屏页使用）`);
+  const hasAdmin = store.getState().users.some((u) => u.role === 'root');
+  console.log(`  ➜  账号状态:   ${hasAdmin ? '已有管理员账号，请登录' : '首次启动，访问面板可创建超级管理员'}`);
   console.log(`  ➜  数据目录:   ${config.DATA_DIR}`);
   console.log('');
 });

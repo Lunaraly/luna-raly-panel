@@ -201,7 +201,7 @@
     </form>
   </section>
 
-  <!-- 锁屏 -->
+  <!-- 锁屏 / 登录 / 初始化引导 -->
   <div class="lock-screen" id="lock-screen" hidden>
     <div class="lock-noise"></div>
     <div class="lock-top">
@@ -209,22 +209,8 @@
       <div class="lock-clock" id="lock-clock">23:38</div>
       <div class="lock-weather"><svg class="icon icon-16"><use href="/assets/lucide.svg#cloud-sun"></use></svg> 深圳 · 夜间 12°C · 柔光玻璃已开启</div>
     </div>
-    <div class="lock-card glass-panel">
-      <div class="lock-avatar avatar-user">林</div>
-      <h2>林澈</h2>
-      <p class="lock-sub">Luna Raly面板 · 超级管理员</p>
-      <form id="lock-form" novalidate>
-        <label class="lock-input">
-          <svg class="icon icon-18"><use href="/assets/lucide.svg#lock"></use></svg>
-          <input type="password" id="lock-password" placeholder="输入面板密码" autocomplete="current-password">
-          <button type="button" class="lock-eye" id="lock-eye" aria-label="显示或隐藏密码">
-            <svg class="icon icon-18"><use href="/assets/lucide.svg#eye"></use></svg>
-          </button>
-        </label>
-        <p class="lock-error" id="lock-error" role="alert"></p>
-        <button class="btn btn-accent lock-submit" type="submit">进入面板</button>
-      </form>
-      <p class="lock-hint">演示密码 <code>mcpanel</code> · <button type="button" id="lock-demo">直接体验</button></p>
+    <div class="lock-card glass-panel" id="lock-card">
+      <div id="lock-body"><!-- 由 app.js 按模式渲染：setup / login / unlock --></div>
     </div>
     <div class="lock-foot">Inspired by Xiaomi HyperOS 4 · 生命感美学</div>
   </div>

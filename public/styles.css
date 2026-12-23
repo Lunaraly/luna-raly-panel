@@ -4859,3 +4859,31 @@ body.modal-open { overflow: hidden; }
   .rt-foot { flex-direction: column-reverse; }
   .rt-foot .btn { width: 100%; justify-content: center; }
 }
+
+/* ============ 登录 / 初始化引导（锁屏多字段） ============ */
+
+.lock-input input[type="email"],
+.lock-input input[type="text"] {
+  font-size: 14px;
+}
+.lock-input + .lock-input { margin-top: 10px; }
+.lock-card .lock-hint { color: var(--fg-3); }
+.lock-card .lock-hint button {
+  border: none; background: transparent; color: var(--accent-2);
+  font-size: inherit; font-weight: 600; cursor: pointer; padding: 0 2px;
+}
+.lock-card .lock-hint button:hover { text-decoration: underline; }
+#lock-body { display: flex; flex-direction: column; align-items: center; width: 100%; }
+#lock-body form { width: 100%; display: flex; flex-direction: column; }
+#lock-body .lock-input { display: flex; align-items: center; gap: 10px; }
+
+.mini-badge.red { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.mini-badge.green { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+
+.shake { animation: lock-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes lock-shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(3px); }
+  30%, 50%, 70% { transform: translateX(-5px); }
+  40%, 60% { transform: translateX(5px); }
+}

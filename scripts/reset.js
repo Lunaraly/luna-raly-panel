@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * 重置演示数据：清空 data/ 目录（服务器文件、备份、状态文件），
+ * 重置面板数据：清空 data/ 目录（服务器文件、备份、账号、状态文件），
  * 然后重新生成三台种子服务器与四份种子备份。
  *
  * 用法：npm run reset
@@ -80,4 +80,4 @@ console.log(`  备份 ${state.backups.length} 份，共 ${formatBytes(backupByte
 console.log(`  定时任务 ${scheduleCount} 个`);
 console.log(`  状态文件：${config.STATE_FILE}`);
 console.log('');
-console.log('现在可以运行 `npm start` 启动面板，访问 http://localhost:3000 ，演示密码 mcpanel。');
+console.log('现在可以运行 `npm start` 启动面板，访问 http://localhost:3000 ，首次访问将引导创建超级管理员账号。');
