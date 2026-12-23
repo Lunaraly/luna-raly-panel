@@ -1,0 +1,13 @@
+# 运行时数据（可用 npm run reset 重建）
+data/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

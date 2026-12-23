@@ -1,0 +1,16 @@
+{
+  "name": "luna-raly-mc-panel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Luna Raly面板 — 参考 Pterodactyl 的 Minecraft 服务器管理面板，Xiaomi HyperOS 4 柔光玻璃风格",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "reset": "node scripts/reset.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

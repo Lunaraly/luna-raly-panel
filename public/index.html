@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee4">
+  <meta name="description" content="Luna Raly面板 — 参考翼龙面板的 Minecraft 服务器管理面板，Xiaomi HyperOS 4 柔光玻璃风格。">
+  <title>Luna Raly面板 · Minecraft 服务器管理</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/assets/fonts/misans/MiSansVF.min.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- 柔光玻璃 · 环境光背景 -->
+  <div class="wallpaper" aria-hidden="true">
+    <div class="amb amb-1"></div>
+    <div class="amb amb-2"></div>
+    <div class="amb amb-3"></div>
+    <div class="amb amb-4"></div>
+    <div class="wall-glow"></div>
+    <div class="grain"></div>
+  </div>
+
+  <div class="app" id="app">
+    <!-- 左侧悬浮导航 -->
+    <aside class="sidebar glass-panel" id="sidebar" aria-label="主导航">
+      <a class="brand" href="#/overview" data-nav="overview" aria-label="Luna Raly面板首页">
+        <span class="brand-mark" aria-hidden="true">
+          <img src="/assets/logo.png" alt="" width="40" height="40" decoding="async">
+        </span>
+        <span class="brand-text">
+          <strong>Luna Raly面板</strong>
+          <small>Luna Raly Panel</small>
+        </span>
+      </a>
+
+      <button class="server-switch" id="server-switch" type="button" aria-haspopup="true">
+        <canvas class="server-face pixel" id="server-switch-avatar" width="8" height="8" aria-hidden="true"></canvas>
+        <span class="ss-text">
+          <span class="ss-name" id="ss-name">雾屿生存</span>
+          <span class="ss-sub" id="ss-sub">深圳 · 星云一区</span>
+        </span>
+        <span class="ss-right">
+          <i class="dot dot-online" id="ss-dot"></i>
+          <svg class="icon icon-14"><use href="/assets/lucide.svg#chevron-down"></use></svg>
+        </span>
+      </button>
+
+      <nav class="nav" id="nav">
+        <div class="nav-label">服务器</div>
+        <a class="nav-item" href="#/overview" data-page="overview">
+          <svg class="icon"><use href="/assets/lucide.svg#layout-dashboard"></use></svg><span>概览</span>
+        </a>
+        <a class="nav-item" href="#/console" data-page="console">
+          <svg class="icon"><use href="/assets/lucide.svg#terminal"></use></svg><span>控制台</span>
+        </a>
+        <a class="nav-item" href="#/players" data-page="players">
+          <svg class="icon"><use href="/assets/lucide.svg#users-round"></use></svg><span>玩家</span><em class="nav-badge" id="nav-player-count">12</em>
+        </a>
+        <a class="nav-item" href="#/files" data-page="files">
+          <svg class="icon"><use href="/assets/lucide.svg#folder-open"></use></svg><span>文件</span>
+        </a>
+        <a class="nav-item" href="#/backups" data-page="backups">
+          <svg class="icon"><use href="/assets/lucide.svg#archive"></use></svg><span>备份</span>
+        </a>
+        <a class="nav-item" href="#/schedules" data-page="schedules">
+          <svg class="icon"><use href="/assets/lucide.svg#calendar-clock"></use></svg><span>计划任务</span>
+        </a>
+        <a class="nav-item" href="#/network" data-page="network">
+          <svg class="icon"><use href="/assets/lucide.svg#network"></use></svg><span>网络</span>
+        </a>
+        <a class="nav-item" href="#/startup" data-page="startup">
+          <svg class="icon"><use href="/assets/lucide.svg#rocket"></use></svg><span>启动</span>
+        </a>
+        <a class="nav-item" href="#/settings" data-page="settings">
+          <svg class="icon"><use href="/assets/lucide.svg#settings"></use></svg><span>设置</span>
+        </a>
+        <div class="nav-label">系统</div>
+        <a class="nav-item" href="#/admin" data-page="admin">
+          <svg class="icon"><use href="/assets/lucide.svg#server-cog"></use></svg><span>服务器管理</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button class="account-mini" id="account-mini" type="button">
+          <span class="avatar avatar-user" id="account-avatar">林</span>
+          <span class="account-text">
+            <strong id="account-name">林澈</strong>
+            <small id="account-email">admin@lunarly.cn</small>
+          </span>
+          <span class="mini-lock" id="sidebar-lock" role="button" tabindex="0" aria-label="锁定面板" title="锁定面板">
+            <svg class="icon icon-16"><use href="/assets/lucide.svg#lock"></use></svg>
+          </span>
+        </button>
+        <div class="wings-chip"><i class="dot dot-online"></i><span>Wings 守护进程在线</span><span class="wings-ver">v1.13.3</span></div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main">
+      <header class="topbar glass-panel" id="topbar">
+        <a class="topbar-brand" href="#/overview" data-nav="overview" aria-label="返回概览">
+          <span class="tb-logo" aria-hidden="true">
+            <img src="/assets/logo.png" alt="" width="30" height="30" decoding="async">
+          </span>
+        </a>
+        <div class="topbar-title">
+          <h1 id="page-title">概览</h1>
+          <p id="page-subtitle">服务器状态、性能与最新动态</p>
+        </div>
+        <button class="mobile-server-pill" id="mobile-server-pill" type="button" aria-haspopup="true">
+          <canvas class="server-face pixel" id="mobile-server-avatar" width="8" height="8" aria-hidden="true"></canvas>
+          <span id="mobile-server-name">雾屿生存</span>
+          <i class="dot dot-online" id="mobile-server-dot"></i>
+          <svg class="icon icon-14"><use href="/assets/lucide.svg#chevron-down"></use></svg>
+        </button>
+        <div class="topbar-actions">
+          <button class="search-pill" id="search-btn" type="button" aria-label="搜索与快捷操作">
+            <svg class="icon icon-16"><use href="/assets/lucide.svg#search"></use></svg>
+            <span>搜索页面、服务器或指令</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button class="icon-btn topbar-icon" id="theme-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+            <svg class="icon icon-18 theme-sun"><use href="/assets/lucide.svg#sun"></use></svg>
+            <svg class="icon icon-18 theme-moon"><use href="/assets/lucide.svg#moon"></use></svg>
+          </button>
+          <button class="icon-btn topbar-icon" id="bell-btn" type="button" aria-label="通知" title="通知">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#bell"></use></svg>
+            <i class="unread-dot" id="unread-dot"></i>
+          </button>
+          <button class="user-chip" id="user-chip" type="button" aria-haspopup="true">
+            <span class="avatar avatar-user" id="topbar-avatar">林</span>
+            <span class="user-chip-text">
+              <strong id="topbar-user-name">林澈</strong>
+              <small id="topbar-user-role">超级管理员</small>
+            </span>
+            <svg class="icon icon-14"><use href="/assets/lucide.svg#chevron-down"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="page" class="page" aria-live="polite">
+        <div class="boot-skeleton">
+          <div class="sk sk-hero"></div>
+          <div class="sk-row">
+            <div class="sk sk-wide"></div>
+            <div class="sk sk-side"></div>
+          </div>
+          <div class="sk-row">
+            <div class="sk"></div><div class="sk"></div><div class="sk"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 移动端底部悬浮导航 -->
+  <nav class="mobile-dock glass-panel" id="mobile-dock" aria-label="移动端导航">
+    <button class="dock-item" data-page="overview" type="button">
+      <svg class="icon"><use href="/assets/lucide.svg#layout-dashboard"></use></svg><span>概览</span>
+    </button>
+    <button class="dock-item" data-page="console" type="button">
+      <svg class="icon"><use href="/assets/lucide.svg#terminal"></use></svg><span>控制台</span>
+    </button>
+    <button class="dock-item" data-page="players" type="button">
+      <svg class="icon"><use href="/assets/lucide.svg#users-round"></use></svg><span>玩家</span>
+    </button>
+    <button class="dock-item" data-page="files" type="button">
+      <svg class="icon"><use href="/assets/lucide.svg#folder-open"></use></svg><span>文件</span>
+    </button>
+    <button class="dock-item" id="dock-more" type="button">
+      <svg class="icon"><use href="/assets/lucide.svg#layout-grid"></use></svg><span>更多</span>
+    </button>
+  </nav>
+
+  <!-- 小月助手 -->
+  <button class="assistant-orb" id="assistant-orb" type="button" aria-label="打开小月助手" title="小月助手">
+    <span class="orb-inner"><svg class="icon icon-22"><use href="/assets/lucide.svg#sparkles"></use></svg></span>
+    <span class="orb-ping"></span>
+  </button>
+  <section class="assistant-panel glass-panel" id="assistant-panel" aria-label="小月助手" hidden>
+    <header class="assistant-head">
+      <span class="orb-mini"><svg class="icon icon-16"><use href="/assets/lucide.svg#sparkles"></use></svg></span>
+      <div class="assistant-id">
+        <strong>小月 <span class="assistant-tag">AI</span></strong>
+        <small><i class="dot dot-online"></i> 超级助手 · 随时待命</small>
+      </div>
+      <button class="icon-btn ghost-btn" id="assistant-close" type="button" aria-label="关闭助手">
+        <svg class="icon icon-18"><use href="/assets/lucide.svg#x"></use></svg>
+      </button>
+    </header>
+    <div class="assistant-body" id="assistant-body"></div>
+    <div class="assistant-suggest" id="assistant-suggest"></div>
+    <form class="assistant-form" id="assistant-form">
+      <input id="assistant-input" type="text" placeholder="问问小月，或让它帮你做事…" autocomplete="off" maxlength="300">
+      <button type="submit" class="assistant-send" aria-label="发送">
+        <svg class="icon icon-18"><use href="/assets/lucide.svg#arrow-up"></use></svg>
+      </button>
+    </form>
+  </section>
+
+  <!-- 锁屏 -->
+  <div class="lock-screen" id="lock-screen" hidden>
+    <div class="lock-noise"></div>
+    <div class="lock-top">
+      <div class="lock-date" id="lock-date">12月23日 星期三</div>
+      <div class="lock-clock" id="lock-clock">23:38</div>
+      <div class="lock-weather"><svg class="icon icon-16"><use href="/assets/lucide.svg#cloud-sun"></use></svg> 深圳 · 夜间 12°C · 柔光玻璃已开启</div>
+    </div>
+    <div class="lock-card glass-panel">
+      <div class="lock-avatar avatar-user">林</div>
+      <h2>林澈</h2>
+      <p class="lock-sub">Luna Raly面板 · 超级管理员</p>
+      <form id="lock-form" novalidate>
+        <label class="lock-input">
+          <svg class="icon icon-18"><use href="/assets/lucide.svg#lock"></use></svg>
+          <input type="password" id="lock-password" placeholder="输入面板密码" autocomplete="current-password">
+          <button type="button" class="lock-eye" id="lock-eye" aria-label="显示或隐藏密码">
+            <svg class="icon icon-18"><use href="/assets/lucide.svg#eye"></use></svg>
+          </button>
+        </label>
+        <p class="lock-error" id="lock-error" role="alert"></p>
+        <button class="btn btn-accent lock-submit" type="submit">进入面板</button>
+      </form>
+      <p class="lock-hint">演示密码 <code>mcpanel</code> · <button type="button" id="lock-demo">直接体验</button></p>
+    </div>
+    <div class="lock-foot">Inspired by Xiaomi HyperOS 4 · 生命感美学</div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="popover-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="assertive"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
