@@ -377,20 +377,6 @@ code, kbd, pre { font-family: var(--mono); }
   background: var(--card-inset);
   border: 1px solid var(--border);
 }
-.node-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fg-3);
-  white-space: nowrap;
-  background: var(--card-inset);
-  border: 1px solid var(--border);
-}
 .lock-chip {
   display: inline-flex;
   align-items: center;
@@ -3525,62 +3511,12 @@ kbd {
 .admin-section-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 2px 2px -4px; }
 .admin-section-title h3 { font-size: 15px; font-weight: 700; }
 .admin-section-title span { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--fg-3); }
-.admin-section-title .btn { flex-shrink: 0; }
-.admin-nodes-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-.node-card { padding: 18px 20px; }
-.node-head { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
-.node-head-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.node-empty-card {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 22px 24px;
-  border-style: dashed;
-}
-.node-empty-ico {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background: var(--accent-soft);
-  color: var(--accent-2);
-}
-.node-empty-main { flex: 1; min-width: 0; }
-.node-empty-main h4 { font-size: 13.5px; font-weight: 700; margin-bottom: 3px; }
-.node-empty-main p { font-size: 11.5px; color: var(--fg-3); line-height: 1.55; }
-.node-ico {
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background: var(--accent-soft);
-  color: var(--accent-2);
-}
-.node-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.node-title strong { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.node-title small { font-size: 11px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.node-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
-.node-meter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.nm-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 1px; font-size: 11px; }
-.nm-top span { font-weight: 600; color: var(--fg-3); }
-.nm-top b { font-weight: 600; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.node-meter small { font-size: 10.5px; color: var(--fg-3); white-space: nowrap; }
-.node-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 11px; border-top: 1px solid var(--border); font-size: 11px; color: var(--fg-3); }
-.node-foot span { display: inline-flex; align-items: center; gap: 5px; }
-
 .admin-servers-card { padding: 20px 20px 0; }
 .admin-head-actions { display: flex; align-items: center; gap: 8px; }
 .admin-table { margin: 0 -4px; }
 .admin-table-head, .admin-srv-row {
   display: grid;
-  grid-template-columns: minmax(170px, 1.8fr) 1.05fr 0.9fr 0.68fr 1fr 1fr 160px;
+  grid-template-columns: minmax(170px, 1.9fr) 0.9fr 0.68fr 1fr 1fr 160px;
   align-items: center;
   gap: 12px;
   padding: 0 16px;
@@ -3605,19 +3541,6 @@ kbd {
 .asr-cell { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-2); font-size: 12px; }
 .asr-cell b { font-weight: 600; white-space: nowrap; }
 .asr-act { justify-content: flex-end; }
-.node-tag {
-  max-width: 100%;
-  padding: 3px 8px;
-  border-radius: 8px;
-  background: var(--card-inset);
-  border: 1px solid var(--border);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .cell-meter { flex-shrink: 0; width: 42px; height: 5px; border-radius: 999px; background: var(--bar-bg); overflow: hidden; }
 .cell-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ffc46b, #ff7a3d); }
 .cell-meter.blue i { background: linear-gradient(90deg, #8fb4f5, #4f7fe0); }
@@ -3664,6 +3587,11 @@ kbd {
 }
 .new-pal-opt:hover { opacity: 1; transform: translateY(-1px); }
 .new-pal-opt.active { opacity: 1; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+
+.admin-empty-row { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 42px 16px; color: var(--fg-3); }
+.admin-empty-row svg { width: 26px; height: 26px; opacity: 0.55; }
+.admin-empty-row strong { display: block; font-size: 13px; color: var(--fg-2); }
+.admin-empty-row small { display: block; margin-top: 3px; font-size: 11.5px; }
 /* ============================================================
  * 弹窗 · 气泡菜单 · Toast · 命令面板 · 小月助手 · 锁屏
  * ============================================================ */
@@ -4304,11 +4232,6 @@ body.modal-open { overflow: hidden; }
 .modal.modal-create-server { width: min(700px, 100%); }
 .modal.modal-sched { width: min(620px, 100%); }
 
-/* 节点管理弹窗与表单辅助 */
-.modal.modal-node { width: min(560px, 100%); }
-.field-hint { display: block; margin-top: 6px; font-size: 11px; color: var(--fg-3); line-height: 1.5; }
-.check-row { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; cursor: pointer; user-select: none; }
-.check-row input { width: 16px; height: 16px; accent-color: var(--accent-2); cursor: pointer; }
 /* ============================================================
  * 动画关键帧 · 响应式适配
  * ============================================================ */
@@ -4407,7 +4330,7 @@ body.modal-open { overflow: hidden; }
   .network-grid { grid-template-columns: minmax(0, 1fr) 304px; gap: 14px; }
   .startup-grid { grid-template-columns: minmax(0, 1fr) 304px; gap: 14px; }
   .page-anim, .main { gap: 14px; }
-  .bento, .stat-row, .admin-nodes-grid, .admin-bottom { gap: 14px; }
+  .bento, .stat-row, .admin-bottom { gap: 14px; }
 }
 
 /* ----------------------------- 响应式：≤ 1180px ----------------------------- */
@@ -4422,7 +4345,7 @@ body.modal-open { overflow: hidden; }
   .user-chip-text { display: none; }
   .user-chip { padding: 3px 6px 3px 3px; }
   .user-chip > .icon { display: none; }
-  .admin-table-head, .admin-srv-row { grid-template-columns: minmax(150px, 1.7fr) 0.95fr 0.85fr 0.62fr 0.9fr 0.9fr 150px; gap: 8px; padding: 0 12px; }
+  .admin-table-head, .admin-srv-row { grid-template-columns: minmax(150px, 1.8fr) 0.85fr 0.62fr 0.9fr 0.9fr 150px; gap: 8px; padding: 0 12px; }
   .pt-head, .pt-row { grid-template-columns: minmax(150px, 2fr) 1.1fr 0.9fr 0.8fr 0.9fr 30px; gap: 8px; padding: 0 14px; }
 }
 
@@ -4445,7 +4368,7 @@ body.modal-open { overflow: hidden; }
   .main { gap: 14px; }
   .page { padding-bottom: 16px; }
   .page-anim { gap: 14px; }
-  .bento, .stat-row, .admin-nodes-grid, .admin-bottom { gap: 14px; }
+  .bento, .stat-row, .admin-bottom { gap: 14px; }
 
   .hero { padding: 24px 22px; }
   .hero-visual { width: 280px; }
@@ -4485,7 +4408,6 @@ body.modal-open { overflow: hidden; }
 
   .admin-bottom { grid-template-columns: minmax(0, 1fr); }
   .stat-row.three { gap: 12px; }
-  .admin-nodes-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .admin-table-head { display: none; }
   .admin-srv-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4558,7 +4480,7 @@ body.modal-open { overflow: hidden; }
   .stat-main small { font-size: 10px; line-height: 1.4; }
 
   .bento { gap: 12px; }
-  .stat-row, .admin-nodes-grid, .admin-bottom, .console-aside, .net-aside, .startup-aside { gap: 12px; }
+  .stat-row, .admin-bottom, .console-aside, .net-aside, .startup-aside { gap: 12px; }
   .console-aside, .net-aside, .startup-aside { grid-template-columns: minmax(0, 1fr); }
   .page-anim { gap: 12px; }
 
@@ -4607,7 +4529,6 @@ body.modal-open { overflow: hidden; }
   .palette-preview { height: 72px; }
   .new-server-palettes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .node-metrics { gap: 10px; }
-  .node-card { padding: 16px; }
   .admin-section-title { margin: 2px 0 -2px; }
 
   .form-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }

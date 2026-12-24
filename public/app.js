@@ -204,7 +204,7 @@
     network: { title: '网络', subtitle: '端口分配、域名与 SFTP 访问' },
     startup: { title: '启动', subtitle: '启动指令、Java 变量与生效说明' },
     settings: { title: '设置', subtitle: '基本信息、环境色与成员权限' },
-    admin: { title: '服务器管理', subtitle: '节点、实例、用户与审计日志' },
+    admin: { title: '服务器管理', subtitle: '实例、用户与审计日志' },
   };
 
   function currentSummary() {
@@ -1115,9 +1115,8 @@
   function updateServerChrome() {
     const s = server();
     const sum = currentSummary();
-    const node = state.boot?.nodes?.find((n) => n.id === (s?.nodeId || sum?.nodeId));
-    const name = s?.name || sum?.name || '加载中';
-    const sub = node ? node.name : '未分配节点';
+    const name = s?.name || sum?.name || '暂无服务器';
+    const sub = sum?.egg || s?.egg || '新建服务器后开始管理';
     const st = s?.runtime?.state || sum?.state || 'offline';
     const ssName = $('#ss-name'); if (ssName) ssName.textContent = name;
     const ssSub = $('#ss-sub'); if (ssSub) ssSub.textContent = sub;
@@ -1308,6 +1307,7 @@
     const sid = state.currentServer;
     state.sseServer = sid;
     state.sseHadError = false;
+    if (!sid) return;
     let es;
     try {
       es = new EventSource(`/api/events?server=${encodeURIComponent(sid)}`);
@@ -1606,7 +1606,6 @@
   function openServerSwitcher(anchor) {
     const servers = state.boot?.servers || [];
     const items = servers.map((s) => {
-      const node = state.boot?.nodes?.find((n) => n.id === s.nodeId);
       const st = STATE_META[s.state] || STATE_META.offline;
       const active = s.id === state.currentServer;
       return `
@@ -1614,7 +1613,7 @@
           <span class="server-opt-face">${faceHtml(`${s.id}:${s.name}`)}</span>
           <span class="server-opt-main">
             <strong>${esc(s.name)}</strong>
-            <small>${esc(node?.name || '未分配节点')} · ${esc(st.label)}${s.state === 'running' ? ` · ${s.playersOnline} 人在线` : ''}</small>
+            <small>${esc(s.egg || '')} · ${esc(st.label)}${s.state === 'running' ? ` · ${s.playersOnline} 人在线` : ''}</small>
           </span>
           ${active ? `<span class="server-opt-check">${icon('check', 'icon-16')}</span>` : `<span class="dot ${s.state === 'running' ? 'dot-online' : s.state === 'offline' ? 'dot-offline' : 'dot-warn'}"></span>`}
         </button>`;
@@ -2408,7 +2407,6 @@
   function overviewPageHtml() {
     const s = server();
     const r = s.runtime;
-    const node = state.S?.node;
     const st = s.players.filter((p) => p.online && !p.banned);
     const memPct = pctOf(r.usage.memoryMb, s.limits.memoryMb);
     const diskPct = pctOf(r.usage.diskMb, s.limits.diskMb);
@@ -2427,7 +2425,6 @@
             ${statePill(s)}
             <span class="glass-tag">${icon('box', 'icon-14')}${esc(s.software)} ${esc(s.version)}</span>
             <span class="glass-tag">${icon('coffee', 'icon-14')}Java ${esc(javaVar)}</span>
-            <span class="glass-tag hide-sm">${icon('server', 'icon-14')}${esc(node?.name || '未分配')}</span>
           </div>
           <h2 class="hero-title">${esc(s.name)}</h2>
           <p class="hero-desc">${esc(s.description)}</p>
@@ -2482,7 +2479,6 @@
         <section class="card res-card span-4 spot">
           <div class="card-head">
             <div><h3 class="card-title">资源占用</h3><p class="card-sub">相对当前配额</p></div>
-            <span class="node-chip">${icon('server', 'icon-14')}${esc(node?.name || '未分配')}</span>
           </div>
           <svg class="svg-defs" width="0" height="0" aria-hidden="true">
             <defs>
@@ -2716,7 +2712,6 @@
   function consoleSideBodyHtml() {
     const s = server();
     const r = s.runtime;
-    const node = state.S?.node;
     const memPct = pctOf(r.usage.memoryMb, s.limits.memoryMb);
     const diskPct = pctOf(r.usage.diskMb, s.limits.diskMb);
     const online = s.players.filter((p) => p.online && !p.banned).length;
@@ -2727,7 +2722,7 @@
       </div>`;
     return `
       <div class="side-head">
-        <div><h3>服务器状态</h3><p>${esc(node?.name || '未分配节点')}</p></div>
+        <div><h3>服务器状态</h3><p>${esc(s.egg || `${s.software} ${s.version}`)}</p></div>
         ${statePill(s)}
       </div>
       <div class="console-power" data-power-zone="side">${powerButtonsHtml(s, 'side')}</div>
@@ -4389,14 +4384,14 @@
 
   function networkPageHtml() {
     const s = server();
-    const node = state.S.node || { name: '未分配节点', fqdn: '—', ip: '—' };
     const allocs = s.allocations || [];
     const primary = allocs.find((a) => a.primary) || allocs[0];
     const full = allocs.length >= s.limits.ports;
     const sftpUser = `${s.slug}.${s.identifier}`;
-    const sftpHost = node.fqdn || 'sz1.lunarly.cn';
+    const hostName = (typeof location !== 'undefined' && location.hostname) || s.domain || 'localhost';
+    const sftpHost = hostName;
     const sftpPort = 2022;
-    const dnsTarget = node.fqdn || 'sz1.lunarly.cn';
+    const dnsTarget = primary.alias || s.domain || hostName;
     return `
       <div class="network-grid">
         <section class="card net-card spot">
@@ -4408,7 +4403,7 @@
             <div class="pa-main">
               <span class="pa-label">${icon('star', 'icon-14')}主连接地址</span>
               <strong class="pa-addr">${esc(primary.alias || s.domain || sftpHost)}<em>:${primary.port}</em></strong>
-              <span class="pa-sub">${icon('server', 'icon-14')}${esc(node.name)} · ${esc(node.ip || '0.0.0.0')} · 端口 ${primary.port}</span>
+              <span class="pa-sub">${icon('box', 'icon-14')}${esc(s.software)} ${esc(s.version)} · 端口 ${primary.port}</span>
             </div>
             <div class="pa-actions">
               <button class="btn btn-dark btn-sm" type="button" data-copy="${esc(serverAddress(s))}">${icon('copy', 'icon-16')}<span>复制地址</span></button>
@@ -4416,7 +4411,7 @@
           </div>
           <div class="alloc-list" id="alloc-list">
             ${allocs.map((a) => {
-              const displayIp = a.ip === '127.0.0.1' ? '127.0.0.1' : (node.ip || '0.0.0.0');
+              const displayIp = a.ip || '0.0.0.0';
               return `
                 <div class="alloc-row ${a.primary ? 'primary' : ''}" data-alloc-id="${esc(a.id)}">
                   <span class="alloc-ico">${icon(a.primary ? 'radio' : 'circle-dot')}</span>
@@ -4446,7 +4441,7 @@
         <aside class="net-aside">
           <section class="card sftp-card spot">
             <div class="card-head">
-              <div><h3 class="card-title">SFTP 访问</h3><p class="card-sub">通过节点守护进程安全传输文件</p></div>
+              <div><h3 class="card-title">SFTP 访问</h3><p class="card-sub">通过面板所在服务器的 SFTP 安全传输文件</p></div>
               <span class="card-ico tint-blue">${icon('key-round')}</span>
             </div>
             <div class="cred-list">
@@ -4466,12 +4461,12 @@
             <div class="dns-flow">
               <div class="dns-node"><small>玩家连接域名</small><strong>${esc(s.domain || sftpHost)}</strong></div>
               <span class="dns-arrow">${icon('arrow-right')}</span>
-              <div class="dns-node"><small>节点 Wings 入口</small><strong>${esc(dnsTarget)}</strong></div>
+              <div class="dns-node"><small>面板服务器地址</small><strong>${esc(dnsTarget)}</strong></div>
             </div>
             <div class="cred-list dns-list">
               <div class="cred-row"><span>记录类型</span><strong>SRV / A</strong></div>
               <div class="cred-row"><span>目标端口</span><strong>${primary.port}</strong></div>
-              <div class="cred-row"><span>节点地址</span><strong>${esc(node.ip || '0.0.0.0')}</strong></div>
+              <div class="cred-row"><span>服务器地址</span><strong>${esc(hostName)}</strong></div>
             </div>
             <p class="aside-note">${icon('info', 'icon-14')}域名在「端口分配」中修改别名后会自动更新，DNS 解析通常在 5 分钟内生效。</p>
           </section>
@@ -4589,7 +4584,6 @@
   function startupPageHtml() {
     const s = server();
     const st = s.startup;
-    const node = state.S.node;
     const javaVer = st.variables.find((v) => v.key === 'JAVA_VERSION')?.value || '21';
     const resolved = resolveCommandFromValues(st.template, Object.fromEntries(st.variables.map((v) => [v.key, v.value])));
     const steps = [
@@ -4638,12 +4632,12 @@
             </div>
           </section>
           <section class="card runtime-info-card spot">
-            <div class="card-head"><div><h3 class="card-title">当前运行环境</h3><p class="card-sub">守护进程与节点信息</p></div></div>
+            <div class="card-head"><div><h3 class="card-title">当前运行环境</h3><p class="card-sub">守护进程与运行信息</p></div></div>
             <div class="info-rows">
               <div><span>服务端核心</span><b>${esc(s.software)} ${esc(s.version)}</b></div>
               <div><span>Java 运行时</span><b>OpenJDK ${esc(javaVer)} · 64 位</b></div>
-              <div><span>进程管理</span><b>Wings v1.13.3 · Docker</b></div>
-              <div><span>所在节点</span><b>${esc(node?.name || '未分配节点')}</b></div>
+              <div><span>进程管理</span><b>内置守护进程</b></div>
+              <div><span>部署方式</span><b>面板所在服务器本机运行</b></div>
             </div>
             <p class="aside-note">${icon('shield-check', 'icon-14')}每个服务器运行在独立容器内，CPU、内存与磁盘均受配额保护。</p>
           </section>
@@ -4728,7 +4722,6 @@
     const stats = state.S.backupStats || { count: state.S.backups.length, limit: s.limits.backups };
     const activePalette = state.ui.palettePreview || s.paletteId;
     const palettes = state.boot?.palettes || [];
-    const node = state.S.node || { name: '未分配节点' };
     const u = state.user;
     const memPct = pctOf(s.runtime.usage.memoryMb, s.limits.memoryMb);
     const cpuPct = pctOf(s.runtime.usage.cpu, s.limits.cpuPercent);
@@ -4796,7 +4789,7 @@
 
         <div class="settings-col">
           <section class="card quota-card spot">
-            <div class="card-head"><div><h3 class="card-title">资源配额</h3><p class="card-sub">当前用量与可用的资源上限</p></div><span class="node-chip">${icon('server', 'icon-14')}${esc(node.name)}</span></div>
+            <div class="card-head"><div><h3 class="card-title">资源配额</h3><p class="card-sub">当前用量与可用的资源上限</p></div></div>
             <div class="quota-list">
               ${quotaRow('内存', `${fmtGb(s.runtime.usage.memoryMb)} / ${fmtGb(s.limits.memoryMb)}`, memPct, 'blue')}
               ${quotaRow('CPU', `${s.runtime.usage.cpu}% / ${s.limits.cpuPercent}%`, cpuPct, 'amber')}
@@ -4866,7 +4859,6 @@
       version: s.version,
       egg: s.egg,
       address: serverAddress(s),
-      node: state.S.node?.name || '未分配节点',
       limits: s.limits,
       startup: { template: s.startup.template, command: s.startup.command, variables: s.startup.variables },
       allocations: s.allocations,
@@ -5248,39 +5240,6 @@
     return `<span class="status-pill ${meta.cls}"><i class="state-dot"></i>${esc(label)}</span>`;
   }
 
-  function nodeMeter(label, detail, percent, cls) {
-    return `
-      <div class="node-meter">
-        <div class="nm-top"><span>${esc(label)}</span><b>${esc(detail)}</b></div>
-        <div class="quota-bar"><i class="bar-${cls}" style="width:${clamp(percent, 0, 100).toFixed(1)}%"></i></div>
-        <small>${Number(percent).toFixed(1)}% 已使用</small>
-      </div>`;
-  }
-
-  function nodeCardHtml(n) {
-    return `
-      <section class="card node-card spot">
-        <div class="node-head">
-          <span class="node-ico">${icon('server')}</span>
-          <div class="node-title"><strong>${esc(n.name)}</strong><small>${esc([n.location, n.fqdn, n.ip].filter(Boolean).join(' · ') || '未填写地址信息')}</small></div>
-          <span class="status-pill ${n.status === 'online' ? 'running' : 'offline'}"><i class="state-dot"></i>${n.status === 'online' ? '在线' : '离线'}</span>
-          <div class="node-head-actions">
-            <button class="icon-btn soft-btn" type="button" data-node-edit="${esc(n.id)}" title="编辑节点" aria-label="编辑节点">${icon('pencil', 'icon-16')}</button>
-            <button class="icon-btn soft-btn danger-hover" type="button" data-node-delete="${esc(n.id)}" title="删除节点" aria-label="删除节点">${icon('trash-2', 'icon-16')}</button>
-          </div>
-        </div>
-        <div class="node-metrics">
-          ${nodeMeter('CPU', `${n.cpuUsedCores} / ${n.cpuCores} 核`, n.cpuPercent, 'amber')}
-          ${nodeMeter('内存', `${fmtGb(n.memoryUsedMb)} / ${fmtGb(n.memoryMb)}`, n.memoryPercent, 'blue')}
-          ${nodeMeter('磁盘', `${fmtGb(n.diskUsedMb)} / ${fmtGb(n.diskMb)}`, n.diskPercent, 'green')}
-        </div>
-        <div class="node-foot">
-          <span>${icon('boxes', 'icon-14')}${n.totalServers} 台服务器 · ${n.runningServers} 台运行中</span>
-          <span>${icon('shield-check', 'icon-14')}${esc(n.daemon || 'wings')}${n.ssl ? ' · SSL' : ''}</span>
-        </div>
-      </section>`;
-  }
-
   function adminPageHtml() {
     const a = state.ui.admin;
     if (!a) {
@@ -5295,14 +5254,13 @@
         </section>`;
     }
     const t = a.totals;
-    const nodeMap = Object.fromEntries(a.nodes.map((n) => [n.id, n]));
     const serverMap = Object.fromEntries(a.servers.map((s) => [s.id, s]));
     const admins = a.users.filter((u) => ['root', 'admin'].includes(u.role)).length;
     const isRootMe = state.user?.role === 'root';
     const statCards = [
-      { icon: 'server', tint: 'amber', label: '节点', value: `${t.nodesOnline}<small class="stat-of">/ ${t.nodes}</small>`, sub: t.nodes ? '全部节点由 Wings 守护进程上报' : '尚未添加节点，点击下方按钮创建' },
       { icon: 'boxes', tint: 'blue', label: '服务器实例', value: `${t.servers}`, sub: `${t.running} 台正在运行 · ${t.servers - t.running} 台已停止` },
       { icon: 'users-round', tint: 'green', label: '在线玩家', value: `${t.playersOnline}`, sub: '所有运行中实例的实时在线人数' },
+      { icon: 'hard-drive', tint: 'amber', label: '磁盘占用', value: fmtGb(t.diskUsedMb), sub: `配额共 ${fmtGb(t.diskTotalMb)} · 面板所在服务器本机部署` },
       { icon: 'user-round-check', tint: 'purple', label: '面板用户', value: `${t.users}`, sub: `其中 ${admins} 位管理员 · 支持 2FA` },
     ];
     return `
@@ -5314,22 +5272,9 @@
           </div>`).join('')}
       </div>
 
-      <div class="admin-section-title"><h3>节点</h3><span>${icon('wifi', 'icon-14')}${t.nodes ? `Wings 守护进程实时上报 · 共 ${fmtGb(t.memoryTotalMb)} 内存` : '节点是运行服务端的实际机器，先添加一台'}<button class="btn btn-accent btn-sm" type="button" data-node-new>${icon('plus', 'icon-16')}<span>新建节点</span></button></span></div>
-      <div class="admin-nodes-grid">
-        ${a.nodes.length ? a.nodes.map(nodeCardHtml).join('') : `
-          <section class="card node-empty-card spot">
-            <span class="node-empty-ico">${icon('server')}</span>
-            <div class="node-empty-main">
-              <h4>还没有节点</h4>
-              <p>节点代表一台运行 Minecraft 服务端的机器（物理机或虚拟机）。点击右上角「新建节点」添加你的第一台机器，再创建服务器即可分配到该节点。</p>
-            </div>
-            <button class="btn btn-soft btn-sm" type="button" data-node-new>${icon('plus', 'icon-16')}<span>立即创建节点</span></button>
-          </section>`}
-      </div>
-
       <section class="card admin-servers-card spot">
         <div class="card-head">
-          <div><h3 class="card-title">服务器实例</h3><p class="card-sub">跨节点的全部 Minecraft 实例，可编辑配置、删除或进入管理</p></div>
+          <div><h3 class="card-title">服务器实例</h3><p class="card-sub">面板所在服务器上的全部 Minecraft 实例，可编辑配置、删除或进入管理</p></div>
           <div class="admin-head-actions">
             <button class="icon-btn soft-btn" type="button" data-admin-refresh title="刷新后台数据" aria-label="刷新后台数据">${icon('refresh-ccw', 'icon-18')}</button>
             <button class="btn btn-accent btn-sm" type="button" data-admin-new-server>${icon('plus', 'icon-16')}<span>新建服务器</span></button>
@@ -5337,16 +5282,15 @@
         </div>
         <div class="admin-table">
           <div class="admin-table-head">
-            <span>服务器</span><span>节点</span><span>状态</span><span>玩家</span><span>CPU</span><span>内存</span><span></span>
+            <span>服务器</span><span>状态</span><span>玩家</span><span>CPU</span><span>内存</span><span></span>
           </div>
           <div class="admin-table-body" id="admin-servers-body">
-            ${a.servers.map((s) => `
+            ${a.servers.length ? a.servers.map((s) => `
               <div class="admin-srv-row" data-admin-srv="${esc(s.id)}">
                 <div class="admin-srv-main">
                   <span class="p-avatar sm">${faceHtml(`${s.id}:${s.name}`)}</span>
                   <div><strong>${esc(s.name)}</strong><small>${esc(s.egg)} · ${esc(s.address)}</small></div>
                 </div>
-                <div class="asr-cell" data-label="节点"><span class="node-tag">${esc(nodeMap[s.nodeId]?.name || '未分配')}</span></div>
                 <div class="asr-cell" data-label="状态">${adminPill(s.state, s.bootProgress)}</div>
                 <div class="asr-cell" data-label="玩家"><b>${s.playersOnline}</b><span class="muted"> / ${s.maxPlayers}</span></div>
                 <div class="asr-cell" data-label="CPU"><span class="cell-meter"><i style="width:${clamp(s.cpu, 0, 100)}%"></i></span><b>${s.state === 'running' ? `${s.cpu}%` : '—'}</b></div>
@@ -5356,10 +5300,14 @@
                   <button class="icon-btn soft-btn danger-hover" type="button" data-admin-delete="${esc(s.id)}" title="删除服务器" aria-label="删除服务器">${icon('trash-2', 'icon-16')}</button>
                   <button class="btn btn-soft btn-xs" type="button" data-admin-enter="${esc(s.id)}">进入管理${icon('arrow-right', 'icon-14')}</button>
                 </div>
-              </div>`).join('')}
+              </div>`).join('') : `
+              <div class="admin-empty-row">
+                ${icon('boxes')}
+                <div><strong>还没有服务器实例</strong><small>点击右上角「新建服务器」，选用官方核心或上传自己的服务端即可开始</small></div>
+              </div>`}
           </div>
         </div>
-        <div class="table-foot"><span>共 ${a.servers.length} 台实例 · 面板 ${esc(a.meta.panelVersion || '2.0.0')}</span><span>创建新实例后，可在「启动」页配置变量并启动服务器</span></div>
+        <div class="table-foot"><span>共 ${a.servers.length} 台实例 · 面板 ${esc(a.meta.panelVersion || '2.1.1')}</span><span>创建新实例后，可在「启动」页配置变量并启动服务器</span></div>
       </section>
 
       <div class="admin-bottom">
@@ -5467,17 +5415,6 @@
               <div class="import-state" id="import-state" hidden></div>
               <div class="import-result" id="import-result" hidden></div>
               <div class="import-foot-tip">${icon('shield-check', 'icon-14')}<span>上传后只读取压缩包内容进行识别，不会执行其中任何程序；创建时会解压到该服务器的独立目录。</span></div>
-            </div>
-            <div class="field">
-              <label for="new-srv-node">部署节点</label>
-              ${a.nodes.length
-                ? `<div class="select-wrap"><select class="field-input" id="new-srv-node">
-                    ${a.nodes.map((n) => `<option value="${esc(n.id)}">${esc(n.name)} · 剩余 ${fmtGb(n.memoryMb - n.memoryUsedMb)} 内存</option>`).join('')}
-                  </select>${icon('chevron-down', 'icon-16')}</div>`
-                : `<div class="select-wrap"><select class="field-input" id="new-srv-node" disabled>
-                    <option value="">请先新建节点</option>
-                  </select>${icon('chevron-down', 'icon-16')}</div>
-                  <small class="field-hint">还没有可用节点，请先在「服务器管理」页新建节点</small>`}
             </div>
             <div class="field two-col">
               <div>
@@ -5839,8 +5776,6 @@
           const description = $('#new-srv-desc', modal).value.trim();
           const memoryGb = Number($('#new-srv-memory', modal).value);
           const diskGb = Number($('#new-srv-disk', modal).value);
-          const nodeId = $('#new-srv-node', modal).value;
-          if (!nodeId) { showToast('尚未添加节点，请先在「服务器管理」页新建节点', 'warning'); return; }
           const paletteId = $('#new-srv-palette', modal).value;
           if (name.length < 2) { showToast('服务器名称至少需要 2 个字符', 'warning'); $('#new-srv-name', modal).focus(); return; }
           if (!Number.isInteger(memoryGb) || memoryGb < 1 || memoryGb > 32) { showToast('内存配额需为 1–32 GB 的整数', 'warning'); return; }
@@ -5859,7 +5794,7 @@
             session.importing = true;
             try {
               const params = new URLSearchParams({
-                name, description, nodeId,
+                name, description,
                 memoryMb: String(memoryGb * 1024),
                 diskMb: String(diskGb * 1024),
                 paletteId,
@@ -5909,7 +5844,7 @@
                 name, description,
                 software: swSel.value,
                 version: verSel.value,
-                nodeId, memoryMb: memoryGb * 1024, diskMb: diskGb * 1024, paletteId,
+                memoryMb: memoryGb * 1024, diskMb: diskGb * 1024, paletteId,
               },
             });
             state.ui.admin = d.overview;
@@ -5958,8 +5893,6 @@
   function openEditServerModal(id) {
     const s = findServerSummary(id);
     if (!s) { showToast('服务器不存在或已被删除', 'warning'); return; }
-    const nodes = (state.ui.admin?.nodes?.length ? state.ui.admin.nodes : null)
-      || (state.boot?.nodes || []).map((n) => ({ ...n, memoryUsedMb: null }));
     const memLimitMb = s.limits?.memoryMb || s.memoryLimitMb || 4096;
     const diskLimitMb = s.limits?.diskMb || s.diskLimitMb || 10240;
     const memGb = Math.max(1, Math.round(memLimitMb / 1024));
@@ -5971,7 +5904,7 @@
       html: `
         <form id="edit-server-form" novalidate>
           <div class="modal-head">
-            <div><h3>编辑服务器</h3><p>调整名称、部署节点与资源配额，保存后立即生效</p></div>
+            <div><h3>编辑服务器</h3><p>调整名称、标签与资源配额，保存后立即生效</p></div>
             <button class="icon-btn ghost-btn" type="button" data-modal-close aria-label="关闭">${icon('x')}</button>
           </div>
           <div class="modal-body form-grid">
@@ -5986,17 +5919,6 @@
             <div class="field span-2">
               <label for="edit-srv-desc">服务器简介</label>
               <textarea class="field-input" id="edit-srv-desc" rows="3" maxlength="120" placeholder="用一句话介绍你的服务器">${esc(s.description || '')}</textarea>
-            </div>
-            <div class="field">
-              <label for="edit-srv-node">部署节点</label>
-              <div class="select-wrap"><select class="field-input" id="edit-srv-node">
-                ${nodes.length ? '' : `<option value="" ${s.nodeId ? '' : 'selected'}>未分配节点</option>`}
-                ${nodes.map((n) => {
-                  const free = Number.isFinite(n.memoryUsedMb) ? `（余 ${fmtGb(Math.max(0, n.memoryMb - n.memoryUsedMb))}）` : '';
-                  return `<option value="${esc(n.id)}" ${n.id === s.nodeId ? 'selected' : ''}>${esc(n.name)}${free}</option>`;
-                }).join('')}
-                ${nodes.length && !s.nodeId ? `<option value="" selected>未分配节点</option>` : ''}
-              </select>${icon('chevron-down', 'icon-16')}</div>
             </div>
             <div class="field">
               <label>当前核心</label>
@@ -6029,7 +5951,6 @@
           const name = $('#edit-srv-name', modal).value.trim();
           const tagline = $('#edit-srv-tagline', modal).value.trim();
           const description = $('#edit-srv-desc', modal).value.trim();
-          const nodeId = $('#edit-srv-node', modal).value;
           const memoryGb = Number($('#edit-srv-memory', modal).value);
           const diskGb = Number($('#edit-srv-disk', modal).value);
           if (name.length < 2) { showToast('服务器名称至少需要 2 个字符', 'warning'); $('#edit-srv-name', modal).focus(); return; }
@@ -6042,7 +5963,6 @@
               method: 'PATCH',
               body: {
                 name, tagline, description,
-                ...(nodeId ? { nodeId } : {}),
                 memoryMb: Math.round(memoryGb * 1024),
                 diskMb: Math.round(diskGb * 1024),
               },
@@ -6069,142 +5989,14 @@
     });
   }
 
-  function openNodeModal(node) {
-    const editing = !!node;
-    const memGb = node ? Math.round(node.memoryMb / 1024) : 32;
-    const diskGb = node ? Math.round(node.diskMb / 1024) : 200;
-    openModal({
-      className: 'modal-form modal-node',
-      dismissible: true,
-      html: `
-        <form id="node-form" novalidate>
-          <div class="modal-head">
-            <div><h3>${editing ? '编辑节点' : '新建节点'}</h3><p>节点代表一台运行 Minecraft 服务端的机器，创建后即可把服务器部署到它上面</p></div>
-            <button class="icon-btn ghost-btn" type="button" data-modal-close aria-label="关闭">${icon('x')}</button>
-          </div>
-          <div class="modal-body form-grid">
-            <div class="field">
-              <label for="node-name">节点名称 *</label>
-              <input class="field-input" id="node-name" type="text" maxlength="32" value="${esc(node?.name || '')}" placeholder="例如：深圳 · 一区" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="node-location">位置（可选）</label>
-              <input class="field-input" id="node-location" type="text" maxlength="32" value="${esc(node?.location || '')}" placeholder="例如：中国 · 深圳" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="node-fqdn">连接域名 FQDN（可选）</label>
-              <input class="field-input" id="node-fqdn" type="text" maxlength="120" value="${esc(node?.fqdn || '')}" placeholder="例如：sz1.example.com" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="node-ip">内网 IP（可选）</label>
-              <input class="field-input" id="node-ip" type="text" maxlength="64" value="${esc(node?.ip || '')}" placeholder="例如：10.0.0.8" autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="node-cpu">CPU 核数</label>
-              <input class="field-input" id="node-cpu" type="number" min="1" max="1024" step="1" value="${node?.cpuCores ?? 8}">
-            </div>
-            <div class="field two-col">
-              <div>
-                <label for="node-memory">内存总量（GB）</label>
-                <input class="field-input" id="node-memory" type="number" min="1" max="4096" step="1" value="${memGb}">
-              </div>
-              <div>
-                <label for="node-disk">磁盘总量（GB）</label>
-                <input class="field-input" id="node-disk" type="number" min="10" max="16384" step="1" value="${diskGb}">
-              </div>
-            </div>
-            <div class="field span-2">
-              <label for="node-desc">备注（可选）</label>
-              <input class="field-input" id="node-desc" type="text" maxlength="120" value="${esc(node?.description || '')}" placeholder="例如：主力节点，承载生存与创造服" autocomplete="off">
-            </div>
-            <div class="field span-2">
-              <label class="check-row" for="node-ssl"><input type="checkbox" id="node-ssl" ${node?.ssl === false ? '' : 'checked'}><span>启用 SSL 加密连接</span></label>
-            </div>
-            <div class="backup-tip span-2">${icon('info', 'icon-15')}<span>节点信息用于展示与资源统计；删除节点前，需要先迁移或删除该节点下的所有服务器。</span></div>
-            <div class="modal-actions span-2">
-              <button class="btn btn-soft" type="button" data-modal-close>取消</button>
-              <button class="btn btn-accent" type="submit" id="node-submit">${icon(editing ? 'save' : 'plus', 'icon-17')}${editing ? '保存更改' : '创建节点'}</button>
-            </div>
-          </div>
-        </form>`,
-      onMount: (modal, close) => {
-        const form = $('#node-form', modal);
-        const submit = $('#node-submit', modal);
-        form.addEventListener('submit', async (ev) => {
-          ev.preventDefault();
-          if (submit.disabled) return;
-          const body = {
-            name: $('#node-name', modal).value.trim(),
-            location: $('#node-location', modal).value.trim(),
-            fqdn: $('#node-fqdn', modal).value.trim(),
-            ip: $('#node-ip', modal).value.trim(),
-            description: $('#node-desc', modal).value.trim(),
-            cpuCores: Number($('#node-cpu', modal).value),
-            memoryMb: Math.round(Number($('#node-memory', modal).value) * 1024),
-            diskMb: Math.round(Number($('#node-disk', modal).value) * 1024),
-            ssl: $('#node-ssl', modal).checked,
-          };
-          if (body.name.length < 2) { showToast('节点名称至少需要 2 个字符', 'warning'); $('#node-name', modal).focus(); return; }
-          if (!Number.isInteger(body.cpuCores) || body.cpuCores < 1 || body.cpuCores > 1024) { showToast('CPU 核数需为 1–1024 的整数', 'warning'); return; }
-          if (!Number.isFinite(body.memoryMb) || body.memoryMb < 1024) { showToast('内存总量至少 1 GB', 'warning'); return; }
-          if (!Number.isFinite(body.diskMb) || body.diskMb < 10240) { showToast('磁盘总量至少 10 GB', 'warning'); return; }
-          submit.disabled = true;
-          submit.innerHTML = `<span class="spinner spinner-xs"></span>${editing ? '保存中…' : '创建中…'}`;
-          try {
-            const d = await api(editing ? `/api/nodes/${encodeURIComponent(node.id)}` : '/api/nodes', {
-              method: editing ? 'PATCH' : 'POST',
-              body,
-            });
-            state.ui.admin = d.overview || await api('/api/admin/overview');
-            await reloadBootstrap();
-            close();
-            showToast(`${editing ? '已保存节点' : '已创建节点'}「${d.node.name}」`, 'success');
-            renderPage({ keepScroll: true });
-          } catch (err) {
-            submit.disabled = false;
-            submit.innerHTML = `${icon(editing ? 'save' : 'plus', 'icon-17')}${editing ? '保存更改' : '创建节点'}`;
-            showToast(err.message, 'error', 4200);
-          }
-        });
-        setTimeout(() => $('#node-name', modal)?.focus(), 80);
-      },
-    });
-  }
-
-  async function deleteNodeFlow(id) {
-    const n = (state.ui.admin?.nodes || []).find((x) => x.id === id);
-    if (!n) { showToast('节点不存在或已被删除', 'warning'); return; }
-    const res = await confirmDialog({
-      title: `删除节点「${n.name}」？`,
-      message: `该节点共承载 <b>${n.totalServers}</b> 台服务器。只有节点下没有服务器时才能删除；删除节点不会删除服务器，但会让统计信息消失。`,
-      confirmText: '删除节点',
-      danger: true,
-      iconName: 'trash-2',
-    });
-    if (!res.ok) return;
-    try {
-      const d = await api(`/api/nodes/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      state.ui.admin = d.overview || await api('/api/admin/overview');
-      await reloadBootstrap();
-      showToast(`已删除节点「${d.deleted?.name || n.name}」`, 'success', 3200);
-      renderPage({ keepScroll: true });
-    } catch (err) {
-      showToast(err.message, 'error', 4600);
-    }
-  }
-
   async function deleteServerFlow(id, { from = 'admin' } = {}) {
     const s = findServerSummary(id);
     if (!s) { showToast('服务器不存在或已被删除', 'warning'); return; }
-    const total = state.boot?.servers?.length || state.ui.admin?.servers?.length || 0;
-    if (total <= 1) {
-      showToast('至少需要保留一台服务器，无法删除最后一台', 'warning');
-      return;
-    }
     const busy = ['running', 'starting', 'stopping', 'restarting'].includes(s.state);
+    const remaining = (state.boot?.servers?.length || state.ui.admin?.servers?.length || 1) - 1;
     const res = await confirmDialog({
       title: `删除服务器「${s.name}」？`,
-      message: `此操作<b>不可恢复</b>。服务器文件、世界存档、全部备份、计划任务与端口分配都会被永久删除。${busy ? '<br>服务器当前处于运行或切换状态，删除前会被强制停止。' : ''}`,
+      message: `此操作<b>不可恢复</b>。服务器文件、世界存档、全部备份、计划任务与端口分配都会被永久删除。${busy ? '<br>服务器当前处于运行或切换状态，删除前会被强制停止。' : ''}${remaining === 0 ? '<br><b>这是最后一台服务器，删除后面板将不再有任何实例。</b>' : ''}`,
       confirmText: '永久删除',
       danger: true,
       iconName: 'trash-2',
@@ -6215,6 +6007,18 @@
       const wasCurrent = id === state.currentServer;
       await reloadBootstrap();
       state.ui.admin = d.overview || await api('/api/admin/overview');
+      if (!state.boot.servers.length) {
+        // 全部服务器已删除：回到服务器管理页（空状态引导新建）
+        state.currentServer = null;
+        state.S = null;
+        try { store.set('mcp_server', ''); } catch (err) { /* noop */ }
+        state.page = 'admin';
+        try { history.replaceState(null, '', '#/admin'); } catch (err) { /* noop */ }
+        updateShell();
+        showToast(`已删除服务器「${d.deleted?.name || s.name}」· 面板已无实例，可新建服务器`, 'success', 4200);
+        renderPage();
+        return;
+      }
       if (wasCurrent && state.currentServer) {
         await loadCurrentServer();
         connectSSE();
@@ -6237,6 +6041,11 @@
     const page = $('#page');
     if (page) {
       page.addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-admin-refresh]')) {
+          ev.preventDefault();
+          reloadAdminOverview({ toast: true });
+          return;
+        }
         if (ev.target.closest('[data-user-new]')) {
           ev.preventDefault();
           openUserModal(null);
@@ -6252,24 +6061,6 @@
         if (ev.target.closest('[data-admin-new-server]')) {
           ev.preventDefault();
           openCreateServerModal();
-          return;
-        }
-        if (ev.target.closest('[data-node-new]')) {
-          ev.preventDefault();
-          openNodeModal(null);
-          return;
-        }
-        const nodeEditBtn = ev.target.closest('[data-node-edit]');
-        if (nodeEditBtn) {
-          ev.preventDefault();
-          const target = (state.ui.admin?.nodes || []).find((n) => n.id === nodeEditBtn.dataset.nodeEdit);
-          if (target) openNodeModal(target);
-          return;
-        }
-        const nodeDel = ev.target.closest('[data-node-delete]');
-        if (nodeDel) {
-          ev.preventDefault();
-          deleteNodeFlow(nodeDel.dataset.nodeDelete);
           return;
         }
         const edit = ev.target.closest('[data-admin-edit]');
@@ -6528,7 +6319,19 @@
       if (!state.currentServer || !boot.servers.some((s) => s.id === state.currentServer)) {
         state.currentServer = boot.servers[0]?.id || null;
       }
-      if (!state.currentServer) throw new Error('还没有可管理的服务器');
+      if (!state.currentServer) {
+        // 面板暂无服务器：直接进入服务器管理页引导新建
+        state.page = 'admin';
+        if (location.hash !== '#/admin') history.replaceState(null, '', '#/admin');
+        try { state.ui.admin = await api('/api/admin/overview'); } catch (err) { state.ui.admin = null; }
+        seedAssistantIfNeeded();
+        connectSSE();
+        renderPage();
+        tickUptime();
+        setInterval(tickUptime, 1000);
+        window.__MCP_READY__ = true;
+        return;
+      }
       store.set('mcp_server', state.currentServer);
       await loadCurrentServer();
       state.page = parseHashPage() || 'overview';

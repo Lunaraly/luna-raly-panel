@@ -180,14 +180,12 @@ function backupListFor(serverId) {
 }
 
 function serverPayload(server) {
-  const node = store.getState().nodes.find((n) => n.id === server.nodeId);
   return {
     server: rt.publicServer(server),
     schedules: server.schedules,
     backups: backupListFor(server.id),
     backupStats: backups.getBackupStats(server.id),
     activities: store.getServerActivities(server.id, 80),
-    node: node ? rt.nodeStats(node) : null,
     palettes: Object.values(PALETTES),
   };
 }
@@ -288,7 +286,6 @@ async function handleApi(req, res, url, seg) {
       user: publicUser(currentUser()) || state.user,
       meta: state.meta,
       servers: state.servers.map((s) => rt.summary(s)),
-      nodes: state.nodes.map(({ baseCpuCores, baseMemoryMb, baseDiskMb, ...n }) => n),
       palettes: Object.values(PALETTES),
     });
     return;
@@ -527,115 +524,12 @@ async function handleApi(req, res, url, seg) {
     return;
   }
 
-  /* ----------------------------- 节点管理 ----------------------------- */
-
-  function validateNodeInput(body, existing = null) {
-    const out = existing ? {} : {
-      status: 'online',
-      ssl: true,
-      daemon: 'wings',
-      baseCpuCores: 0.4,
-      baseMemoryMb: 768,
-      baseDiskMb: 3072,
-    };
-    if (body.name !== undefined || !existing) {
-      const name = String(body.name || '').trim();
-      if (name.length < 2 || name.length > 32) throw httpError(400, '节点名称长度需为 2–32 个字符');
-      out.name = name;
-    }
-    if (body.location !== undefined) out.location = String(body.location || '').trim().slice(0, 32);
-    if (body.fqdn !== undefined) out.fqdn = String(body.fqdn || '').trim().slice(0, 120);
-    if (body.ip !== undefined) out.ip = String(body.ip || '').trim().slice(0, 64);
-    if (body.description !== undefined) out.description = String(body.description || '').trim().slice(0, 120);
-    if (body.daemon !== undefined) out.daemon = String(body.daemon || '').trim().slice(0, 40) || 'wings';
-    if (body.ssl !== undefined) out.ssl = !!body.ssl;
-    if (body.status !== undefined) out.status = ['online', 'offline'].includes(body.status) ? body.status : 'online';
-    const num = (v) => Math.round(Number(v));
-    if (body.cpuCores !== undefined || !existing) {
-      const cpuCores = num(body.cpuCores ?? 8);
-      if (!Number.isFinite(cpuCores) || cpuCores < 1 || cpuCores > 1024) throw httpError(400, 'CPU 核数需为 1–1024 的整数');
-      out.cpuCores = cpuCores;
-    }
-    if (body.memoryMb !== undefined || !existing) {
-      const memoryMb = num(body.memoryMb ?? 32768);
-      if (!Number.isFinite(memoryMb) || memoryMb < 1024 || memoryMb > 4 * 1024 * 1024) throw httpError(400, '内存总量需在 1 GB – 4 TB 之间');
-      out.memoryMb = memoryMb;
-    }
-    if (body.diskMb !== undefined || !existing) {
-      const diskMb = num(body.diskMb ?? 204800);
-      if (!Number.isFinite(diskMb) || diskMb < 10240 || diskMb > 16 * 1024 * 1024) throw httpError(400, '磁盘总量需在 10 GB – 16 TB 之间');
-      out.diskMb = diskMb;
-    }
-    return out;
-  }
-
-  function requireNode(id) {
-    const node = store.getState().nodes.find((n) => n.id === id);
-    if (!node) throw httpError(404, '节点不存在');
-    return node;
-  }
-
-  if (seg[1] === 'nodes' && seg[2] === undefined && method === 'GET') {
-    const nodes = store.getState().nodes.map((n) => rt.nodeStats(n));
-    sendJson(res, 200, { nodes });
-    return;
-  }
-
-  if (seg[1] === 'nodes' && seg[2] === undefined && method === 'POST') {
-    const body = await readJson(req);
-    const input = validateNodeInput(body);
-    const node = {
-      id: `node-${uid('').slice(0, 6).toLowerCase()}`,
-      ...input,
-    };
-    store.getState().nodes.push(node);
-    store.scheduleSave();
-    sendJson(res, 201, {
-      ok: true,
-      node: rt.nodeStats(node),
-      overview: rt.adminOverview(),
-    });
-    return;
-  }
-
-  if (seg[1] === 'nodes' && seg[2] && seg[3] === undefined && method === 'PATCH') {
-    const node = requireNode(seg[2]);
-    const body = await readJson(req);
-    const input = validateNodeInput(body, node);
-    Object.assign(node, input);
-    store.scheduleSave();
-    sendJson(res, 200, {
-      ok: true,
-      node: rt.nodeStats(node),
-      overview: rt.adminOverview(),
-    });
-    return;
-  }
-
-  if (seg[1] === 'nodes' && seg[2] && seg[3] === undefined && method === 'DELETE') {
-    const node = requireNode(seg[2]);
-    const assigned = store.getState().servers.filter((s) => s.nodeId === node.id);
-    if (assigned.length) {
-      throw httpError(400, `该节点下仍有 ${assigned.length} 台服务器，请先迁移或删除这些服务器`);
-    }
-    store.getState().nodes = store.getState().nodes.filter((n) => n.id !== node.id);
-    store.scheduleSave();
-    sendJson(res, 200, {
-      ok: true,
-      deleted: { id: node.id, name: node.name },
-      overview: rt.adminOverview(),
-    });
-    return;
-  }
-
   if (seg[1] === 'admin' && seg[2] === 'servers' && seg[3] === undefined && method === 'POST') {
     const body = await readJson(req);
     const name = String(body.name || '').trim();
     if (name.length < 2 || name.length > 24) throw httpError(400, '服务器名称长度需为 2–24 个字符');
     const software = SOFTWARE[body.software] ? body.software : 'Paper';
     const version = SOFTWARE[software].includes(body.version) ? body.version : SOFTWARE[software][0];
-    const node = store.getState().nodes.find((n) => n.id === body.nodeId);
-    if (!node) throw httpError(400, '请选择有效的节点');
     const memoryMb = Math.round(Number(body.memoryMb) || 4096);
     const diskMb = Math.round(Number(body.diskMb) || 10240);
     if (memoryMb < 1024 || memoryMb > 32768) throw httpError(400, '内存限制需在 1–32 GB 之间');
@@ -645,7 +539,7 @@ async function handleApi(req, res, url, seg) {
       description: String(body.description || '').trim().slice(0, 100),
       software,
       version,
-      nodeId: node.id,
+      nodeId: null,
       memoryMb,
       diskMb,
       paletteId: body.paletteId,
@@ -663,7 +557,7 @@ async function handleApi(req, res, url, seg) {
       type: 'admin',
       actor: actorName(),
       text: `创建了服务器「${generated.name}」`,
-      detail: `${node.name} · ${software} ${version} · ${memoryMb / 1024} GB 内存`,
+      detail: `${software} ${version} · ${memoryMb / 1024} GB 内存`,
     });
     void act;
     sendJson(res, 201, {
@@ -732,8 +626,6 @@ async function handleApi(req, res, url, seg) {
   if (seg[1] === 'admin' && seg[2] === 'servers' && seg[3] === 'import' && method === 'POST') {
     const name = String(query.get('name') || '').trim();
     if (name.length < 2 || name.length > 24) throw httpError(400, '服务器名称长度需为 2–24 个字符');
-    const node = store.getState().nodes.find((n) => n.id === query.get('nodeId'));
-    if (!node) throw httpError(400, '请选择有效的节点');
     const memoryMb = Math.round(Number(query.get('memoryMb')) || 4096);
     const diskMb = Math.round(Number(query.get('diskMb')) || 10240);
     if (memoryMb < 1024 || memoryMb > 32768) throw httpError(400, '内存限制需在 1–32 GB 之间');
@@ -751,7 +643,7 @@ async function handleApi(req, res, url, seg) {
     const base = {
       name,
       description: String(query.get('description') || '').trim().slice(0, 100),
-      nodeId: node.id,
+      nodeId: null,
       memoryMb,
       diskMb,
       paletteId: query.get('paletteId') || undefined,
@@ -841,14 +733,6 @@ async function handleApi(req, res, url, seg) {
           server.paletteId = body.paletteId;
         }
       }
-      if (body.nodeId !== undefined) {
-        const node = store.getState().nodes.find((n) => n.id === body.nodeId);
-        if (!node) throw httpError(400, '请选择有效的部署节点');
-        if (node.id !== server.nodeId) {
-          changes.push(`部署节点 → ${node.name}`);
-          server.nodeId = node.id;
-        }
-      }
       if (body.memoryMb !== undefined || body.diskMb !== undefined) {
         const nextMemory = body.memoryMb !== undefined ? Math.round(Number(body.memoryMb)) : server.limits.memoryMb;
         const nextDisk = body.diskMb !== undefined ? Math.round(Number(body.diskMb)) : server.limits.diskMb;
@@ -898,7 +782,6 @@ async function handleApi(req, res, url, seg) {
     }
     if (method === 'DELETE') {
       const state = store.getState();
-      if (state.servers.length <= 1) throw httpError(409, '至少需要保留一台服务器，无法删除最后一台');
       const sid = server.id;
       const deletedName = server.name;
       const deletedEgg = server.egg || `${server.software} ${server.version}`;
