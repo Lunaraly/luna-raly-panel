@@ -527,6 +527,107 @@ async function handleApi(req, res, url, seg) {
     return;
   }
 
+  /* ----------------------------- 节点管理 ----------------------------- */
+
+  function validateNodeInput(body, existing = null) {
+    const out = existing ? {} : {
+      status: 'online',
+      ssl: true,
+      daemon: 'wings',
+      baseCpuCores: 0.4,
+      baseMemoryMb: 768,
+      baseDiskMb: 3072,
+    };
+    if (body.name !== undefined || !existing) {
+      const name = String(body.name || '').trim();
+      if (name.length < 2 || name.length > 32) throw httpError(400, '节点名称长度需为 2–32 个字符');
+      out.name = name;
+    }
+    if (body.location !== undefined) out.location = String(body.location || '').trim().slice(0, 32);
+    if (body.fqdn !== undefined) out.fqdn = String(body.fqdn || '').trim().slice(0, 120);
+    if (body.ip !== undefined) out.ip = String(body.ip || '').trim().slice(0, 64);
+    if (body.description !== undefined) out.description = String(body.description || '').trim().slice(0, 120);
+    if (body.daemon !== undefined) out.daemon = String(body.daemon || '').trim().slice(0, 40) || 'wings';
+    if (body.ssl !== undefined) out.ssl = !!body.ssl;
+    if (body.status !== undefined) out.status = ['online', 'offline'].includes(body.status) ? body.status : 'online';
+    const num = (v) => Math.round(Number(v));
+    if (body.cpuCores !== undefined || !existing) {
+      const cpuCores = num(body.cpuCores ?? 8);
+      if (!Number.isFinite(cpuCores) || cpuCores < 1 || cpuCores > 1024) throw httpError(400, 'CPU 核数需为 1–1024 的整数');
+      out.cpuCores = cpuCores;
+    }
+    if (body.memoryMb !== undefined || !existing) {
+      const memoryMb = num(body.memoryMb ?? 32768);
+      if (!Number.isFinite(memoryMb) || memoryMb < 1024 || memoryMb > 4 * 1024 * 1024) throw httpError(400, '内存总量需在 1 GB – 4 TB 之间');
+      out.memoryMb = memoryMb;
+    }
+    if (body.diskMb !== undefined || !existing) {
+      const diskMb = num(body.diskMb ?? 204800);
+      if (!Number.isFinite(diskMb) || diskMb < 10240 || diskMb > 16 * 1024 * 1024) throw httpError(400, '磁盘总量需在 10 GB – 16 TB 之间');
+      out.diskMb = diskMb;
+    }
+    return out;
+  }
+
+  function requireNode(id) {
+    const node = store.getState().nodes.find((n) => n.id === id);
+    if (!node) throw httpError(404, '节点不存在');
+    return node;
+  }
+
+  if (seg[1] === 'nodes' && seg[2] === undefined && method === 'GET') {
+    const nodes = store.getState().nodes.map((n) => rt.nodeStats(n));
+    sendJson(res, 200, { nodes });
+    return;
+  }
+
+  if (seg[1] === 'nodes' && seg[2] === undefined && method === 'POST') {
+    const body = await readJson(req);
+    const input = validateNodeInput(body);
+    const node = {
+      id: `node-${uid('').slice(0, 6).toLowerCase()}`,
+      ...input,
+    };
+    store.getState().nodes.push(node);
+    store.scheduleSave();
+    sendJson(res, 201, {
+      ok: true,
+      node: rt.nodeStats(node),
+      overview: rt.adminOverview(),
+    });
+    return;
+  }
+
+  if (seg[1] === 'nodes' && seg[2] && seg[3] === undefined && method === 'PATCH') {
+    const node = requireNode(seg[2]);
+    const body = await readJson(req);
+    const input = validateNodeInput(body, node);
+    Object.assign(node, input);
+    store.scheduleSave();
+    sendJson(res, 200, {
+      ok: true,
+      node: rt.nodeStats(node),
+      overview: rt.adminOverview(),
+    });
+    return;
+  }
+
+  if (seg[1] === 'nodes' && seg[2] && seg[3] === undefined && method === 'DELETE') {
+    const node = requireNode(seg[2]);
+    const assigned = store.getState().servers.filter((s) => s.nodeId === node.id);
+    if (assigned.length) {
+      throw httpError(400, `该节点下仍有 ${assigned.length} 台服务器，请先迁移或删除这些服务器`);
+    }
+    store.getState().nodes = store.getState().nodes.filter((n) => n.id !== node.id);
+    store.scheduleSave();
+    sendJson(res, 200, {
+      ok: true,
+      deleted: { id: node.id, name: node.name },
+      overview: rt.adminOverview(),
+    });
+    return;
+  }
+
   if (seg[1] === 'admin' && seg[2] === 'servers' && seg[3] === undefined && method === 'POST') {
     const body = await readJson(req);
     const name = String(body.name || '').trim();
